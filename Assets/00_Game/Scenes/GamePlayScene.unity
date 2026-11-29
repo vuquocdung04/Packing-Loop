@@ -31776,7 +31776,7 @@ MonoBehaviour:
   - {fileID: 4900000, guid: 8a45d091caa26da40929a991e09874f9, type: 3}
   - {fileID: 4900000, guid: 5dd521fdccbbb384b859cb5fc57c1a88, type: 3}
   - {fileID: 4900000, guid: f58f29e4c5129bb41aac2b7894035bae, type: 3}
-  startLevel: 1
+  startLevel: 2
   roadPosition: {x: 0, y: 0, z: 4.74}
   disableOnPlay:
   - {fileID: 1776673537}
@@ -31860,6 +31860,12 @@ MonoBehaviour:
   bottomBlockerOffset: {x: 0, y: 0, z: 0}
   conePrefab: {fileID: 2729235965242276035, guid: 95126f92f3ab2414087a0fc07047783b, type: 3}
   crossPrefab: {fileID: 99868027962270612, guid: a36ad0a5fda6ba24fab1f8f2f1ddb91e, type: 3}
+  hiddenFront: {fileID: 21300000, guid: 9e802166f3eb02542b4d03cc2437c8a7, type: 2}
+  hiddenBack: {fileID: 21300000, guid: 85814e80651462843bfc3f5cce0663c7, type: 2}
+  hiddenMaterial: {fileID: 2100000, guid: d539a33e5c0608a48a8dd8ecfee660af, type: 2}
+  hiddenWidth: 1.05
+  hiddenOffset: {x: 0, y: 0}
+  hiddenRevealFx: {fileID: 3984784079917958386, guid: 504a603976aa9f247aa78da580baea95, type: 3}
   speed: 12
   brake: 60
   turnSpeed: 720
@@ -36478,38 +36484,6 @@ SpriteRenderer:
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
   m_SpriteSortPoint: 0
---- !u!1 &1629754871
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1629754872}
-  m_Layer: 0
-  m_Name: CarPreview
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 0
---- !u!4 &1629754872
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1629754871}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0.9998214, z: -0, w: -0.018900312}
-  m_LocalPosition: {x: -0.01, y: 0, z: -1.29}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 1643981233}
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: -182.166, z: 0}
 --- !u!43 &1629808281
 Mesh:
   m_ObjectHideFlags: 0
@@ -36688,101 +36662,6 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!1 &1643981232
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1643981233}
-  - component: {fileID: 1643981235}
-  - component: {fileID: 1643981234}
-  m_Layer: 0
-  m_Name: Car-Mesh-Red
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1643981233
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1643981232}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0.7071068, y: -0, z: -0, w: 0.7071068}
-  m_LocalPosition: {x: -0.1558, y: 0.8760711, z: -0}
-  m_LocalScale: {x: 180, y: 180, z: 180}
-  m_ConstrainProportionsScale: 1
-  m_Children: []
-  m_Father: {fileID: 1629754872}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!23 &1643981234
-MeshRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1643981232}
-  m_Enabled: 1
-  m_CastShadows: 0
-  m_ReceiveShadows: 1
-  m_DynamicOccludee: 1
-  m_StaticShadowCaster: 0
-  m_MotionVectors: 1
-  m_LightProbeUsage: 1
-  m_ReflectionProbeUsage: 1
-  m_RayTracingMode: 2
-  m_RayTraceProcedural: 0
-  m_RayTracingAccelStructBuildFlagsOverride: 0
-  m_RayTracingAccelStructBuildFlags: 1
-  m_SmallMeshCulling: 1
-  m_ForceMeshLod: -1
-  m_MeshLodSelectionBias: 0
-  m_RenderingLayerMask: 1
-  m_RendererPriority: 0
-  m_Materials:
-  - {fileID: 2100000, guid: 54aee7425debaa44aa4a1c341094bf9b, type: 2}
-  - {fileID: 2100000, guid: 1bd29999000b6184a85c5eb29bbccfd0, type: 2}
-  - {fileID: 2100000, guid: 8299f79a42eb42d489cd634a38a92541, type: 2}
-  - {fileID: 2100000, guid: d71502918657b634f946a3fc877d2ced, type: 2}
-  - {fileID: 2100000, guid: c27539a0e01be7341bf566ca5d9a2ace, type: 2}
-  - {fileID: 2100000, guid: 57ffa992342f466448c43b3bffa665cf, type: 2}
-  m_StaticBatchInfo:
-    firstSubMesh: 0
-    subMeshCount: 0
-  m_StaticBatchRoot: {fileID: 0}
-  m_ProbeAnchor: {fileID: 0}
-  m_LightProbeVolumeOverride: {fileID: 0}
-  m_ScaleInLightmap: 1
-  m_ReceiveGI: 1
-  m_PreserveUVs: 0
-  m_IgnoreNormalsForChartDetection: 0
-  m_ImportantGI: 0
-  m_StitchLightmapSeams: 1
-  m_SelectedEditorRenderState: 3
-  m_MinimumChartSize: 4
-  m_AutoUVMaxDistance: 0.5
-  m_AutoUVMaxAngle: 89
-  m_LightmapParameters: {fileID: 0}
-  m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: 0
-  m_SortingLayer: 0
-  m_SortingOrder: 0
-  m_MaskInteraction: 0
-  m_AdditionalVertexStreams: {fileID: 0}
---- !u!33 &1643981235
-MeshFilter:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1643981232}
-  m_Mesh: {fileID: 4300000, guid: f420cf365a2f79a40ab6d41f613871f0, type: 2}
 --- !u!1 &1648554130
 GameObject:
   m_ObjectHideFlags: 0
@@ -47559,4 +47438,3 @@ SceneRoots:
   - {fileID: 650407775}
   - {fileID: 1118250129}
   - {fileID: 1399795698}
-  - {fileID: 1629754872}

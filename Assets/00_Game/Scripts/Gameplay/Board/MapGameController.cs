@@ -43,6 +43,12 @@ public class MapGameController : MonoBehaviour
     [BoxGroup("Obstacle"), LabelText("Thanh chắn dưới: lệch thêm (world)"), SerializeField] private Vector3 bottomBlockerOffset = Vector3.zero;
     [BoxGroup("Obstacle"), LabelText("Nón"), SerializeField] private GameObject conePrefab;                     // ObstacleCone
     [BoxGroup("Obstacle"), LabelText("Dấu X"), SerializeField] private GameObject crossPrefab;                  // ObstacleCross
+    [BoxGroup("Xe ẩn"), LabelText("Sprite đầu xe (mũi xuống)"), SerializeField] private Sprite hiddenFront;     // hidden_car_front
+    [BoxGroup("Xe ẩn"), LabelText("Sprite đuôi xe (mũi lên)"), SerializeField] private Sprite hiddenBack;       // hidden_car_back
+    [BoxGroup("Xe ẩn"), LabelText("Material sprite"), SerializeField] private Material hiddenMaterial;          // Sprite-Unlit-Default
+    [BoxGroup("Xe ẩn"), LabelText("Rộng sprite (× rộng xe)"), SerializeField] private float hiddenWidth = 1.05f;
+    [BoxGroup("Xe ẩn"), LabelText("Lệch trên màn hình (world)"), SerializeField] private Vector2 hiddenOffset = Vector2.zero;
+    [BoxGroup("Xe ẩn"), LabelText("FX lộ màu"), SerializeField] private GameObject hiddenRevealFx;               // FxHidden
 
     [BoxGroup("Chạy"), LabelText("Tốc độ tối đa (unit/s)"), SerializeField] private float speed = 12f;
     [BoxGroup("Chạy"), LabelText("Phanh (unit/s²)"), SerializeField] private float brake = 60f;
@@ -206,11 +212,50 @@ public class MapGameController : MonoBehaviour
 
     private Material Mat(string n) => _mats.TryGetValue(n, out Material m) ? m : null;
 
-    private Transform SpawnCar(string color, Vector3 pos, Vector3 nose)
+    /// <summary>"?Red" trong JSON = xe đỏ đang ẩn.</summary>
+    private Transform SpawnCar(string raw, Vector3 pos, Vector3 nose, out string color)
     {
+        bool hidden = raw.StartsWith("?");
+        color = hidden ? raw.Substring(1) : raw;
         Transform t = MakeCarObject(color, pos, nose, _carRoot);
         t.gameObject.AddComponent<RoadCar>().Setup(color, speed, turnSpeed, brake, _carLen, _carWidth);
+        if (hidden) Hide(t, nose);
         return t;
+    }
+
+    private const string HiddenName = "Hidden";
+
+    /// <summary>
+    /// Xe ẩn như game gốc: tắt mesh xe, phủ sprite xe tím có dấu "?" (vẽ sẵn theo góc camera) quay thẳng về camera.
+    /// Mũi xe hướng lên màn hình → thấy đuôi xe (hidden_car_back), hướng xuống → đầu xe (hidden_car_front).
+    /// </summary>
+    private void Hide(Transform car, Vector3 nose)
+    {
+        Sprite sprite = nose.z > 0f ? hiddenBack : hiddenFront;
+        if (sprite == null) return;
+        foreach (MeshRenderer mr in car.GetComponentsInChildren<MeshRenderer>()) mr.enabled = false;
+        Camera cam = Camera.main;
+        Quaternion rot = cam != null ? cam.transform.rotation : Quaternion.Euler(65f, 0f, 0f);
+        var go = new GameObject(HiddenName);
+        go.transform.SetParent(car, false);
+        go.transform.rotation = rot;
+        // Camera orthographic → đẩy về phía camera không đổi vị trí trên màn hình, chỉ để không bị mặt đường cắt.
+        go.transform.position = car.position + rot * new Vector3(hiddenOffset.x, hiddenOffset.y, -1.5f);
+        go.transform.localScale = Vector3.one * (_carWidth * hiddenWidth / sprite.bounds.size.x);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = sprite;
+        if (hiddenMaterial != null) sr.sharedMaterial = hiddenMaterial;
+        sr.sortingOrder = 15;
+    }
+
+    /// <summary>Xe ẩn rời cột → lộ màu thật.</summary>
+    private void Reveal(Transform car)
+    {
+        Transform h = car.Find(HiddenName);
+        if (h == null) return;
+        DestroyImmediate(h.gameObject);
+        foreach (MeshRenderer mr in car.GetComponentsInChildren<MeshRenderer>()) mr.enabled = true;
+        if (hiddenRevealFx != null) Destroy(Instantiate(hiddenRevealFx, car.position + Vector3.up * 0.5f, Quaternion.identity), 3f);
     }
 
     private void BuildLanes()
@@ -294,9 +339,9 @@ public class MapGameController : MonoBehaviour
             {
                 if (string.IsNullOrEmpty(color)) continue;
                 if (col.Cars.Count >= col.Capacity) { Debug.LogWarning($"[MapGame] Cột ({cd.x},{cd.y}) quá {col.Capacity} xe."); break; }
-                Transform t = SpawnCar(color, col.Slots[col.Cars.Count], Vector3.forward * col.ExitSign);
+                Transform t = SpawnCar(color, col.Slots[col.Cars.Count], Vector3.forward * col.ExitSign, out string real);
                 col.Cars.Add(t);
-                col.Colors.Add(color);
+                col.Colors.Add(real);
             }
         }
     }
@@ -374,8 +419,8 @@ public class MapGameController : MonoBehaviour
                 foreach (string color in data.lot[c].cars)
                 {
                     if (string.IsNullOrEmpty(color) || col.Cars.Count >= col.Capacity) continue;
-                    col.Cars.Add(SpawnCar(color, col.Slots[col.Cars.Count], Vector3.forward));
-                    col.Colors.Add(color);
+                    col.Cars.Add(SpawnCar(color, col.Slots[col.Cars.Count], Vector3.forward, out string real));
+                    col.Colors.Add(real);
                 }
             _lotCols.Add(col);
         }
@@ -524,6 +569,7 @@ public class MapGameController : MonoBehaviour
         Transform pivot = col.Cars[0];
         col.Cars.RemoveAt(0);
         col.Colors.RemoveAt(0);
+        Reveal(pivot);
 
         var car = pivot.GetComponent<RoadCar>();
         Lane l = col.ExitLane;
@@ -610,6 +656,7 @@ public class MapGameController : MonoBehaviour
         Transform pivot = col.Cars[0];
         col.Cars.RemoveAt(0);
         col.Colors.RemoveAt(0);
+        Reveal(pivot);
 
         var car = pivot.GetComponent<RoadCar>();
         List<Vector3> path = BuildLotExitPath(col, pivot.position, openC, openHalf, out int join, out int holdIdx, out float mergeLen);

@@ -6,7 +6,7 @@
             "y": 7,
             "cars": [
                 "Blue",
-                "Blue"
+                "?Blue"
             ]
         },
         {
@@ -29,7 +29,7 @@
             "x": 2,
             "y": 3,
             "cars": [
-                "Red",
+                "?Red",
                 "Turquoise"
             ]
         },
@@ -37,7 +37,7 @@
             "x": 4,
             "y": 7,
             "cars": [
-                "Yellow",
+                "?Yellow",
                 "Turquoise"
             ]
         },
@@ -73,7 +73,7 @@
         {
             "cars": [
                 "Yellow",
-                "Blue",
+                "?Blue",
                 "Yellow"
             ]
         },
