@@ -7,10 +7,21 @@ public static class AudioKeys
 {
     public const string CLICK = "Click";
     public const string COINS = "Coins";
+    public const string GAMEPLAY_MUSIC = "Gameplay Music";
     public const string MAIN_MENU_MUSIC_COVER_2 = "Main Menu Music (Cover) 2";
     public const string NORMAL_LEVEL_MUSIC_COVER_1 = "Normal Level Music (Cover) 1";
+    public const string SFX_BOOSTER_EXTRA = "sfx-BoosterExtra";
+    public const string SFX_BOOSTER_PICK = "sfx-BoosterPick";
+    public const string SFX_BOOSTER_SHUFFLE = "sfx-BoosterShuffle";
+    public const string SFX_BOX_BREAK = "sfx-BoxBreak";
+    public const string SFX_CAR_PARK = "sfx-CarPark";
+    public const string SFX_CAR_PICK = "sfx-CarPick";
+    public const string SFX_KEY_UNLOCK = "sfx-KeyUnlock";
+    public const string SFX_LANE_MATCH = "sfx-LaneMatch";
     public const string SFX_LOSE = "sfx-Lose";
+    public const string SFX_POPUP = "sfx-Popup";
     public const string SFX_REWARD_GIFTBOX = "sfx-RewardGiftbox";
+    public const string SFX_UNSELECTABLE = "sfx-Unselectable";
     public const string SFX_WIN = "sfx-Win";
     public const string TOAST = "Toast";
 
@@ -18,10 +29,21 @@ public static class AudioKeys
     {
         CLICK,
         COINS,
+        GAMEPLAY_MUSIC,
         MAIN_MENU_MUSIC_COVER_2,
         NORMAL_LEVEL_MUSIC_COVER_1,
+        SFX_BOOSTER_EXTRA,
+        SFX_BOOSTER_PICK,
+        SFX_BOOSTER_SHUFFLE,
+        SFX_BOX_BREAK,
+        SFX_CAR_PARK,
+        SFX_CAR_PICK,
+        SFX_KEY_UNLOCK,
+        SFX_LANE_MATCH,
         SFX_LOSE,
+        SFX_POPUP,
         SFX_REWARD_GIFTBOX,
+        SFX_UNSELECTABLE,
         SFX_WIN,
         TOAST,
     };

@@ -92,6 +92,7 @@ public partial class MapGameController
             case BoosterType.ExtraSlot:
                 if (_roadCapacity <= 0) return false; // road không giới hạn → không cần
                 consume();
+                Sfx(AudioKeys.SFX_BOOSTER_EXTRA);   // âm dùng booster (lấy từ DrinkPacking)
                 StartCoroutine(ExtraSlotRoutine());
                 return true;
 
@@ -99,6 +100,7 @@ public partial class MapGameController
                 List<(Column a, int ia, Column b, int ib)> plan = PlanShuffle();
                 if (plan.Count == 0) { Toast(toastNoShuffle); return false; }
                 consume();
+                Sfx(AudioKeys.SFX_BOOSTER_SHUFFLE);
                 StartCoroutine(ShuffleRoutine(plan));
                 return true;
 
@@ -407,6 +409,7 @@ public partial class MapGameController
             moves.Add((ta, ta.position, b.Slots[ib], shuffleJump.x * 0.6f));   // xe row0 cũ xuống: vồng thấp hơn (không đâm nhau)
         }
 
+        if (moves.Count > 0) Sfx(AudioKeys.SFX_CAR_PICK);   // xe bật lên đổi chỗ
         float T = Mathf.Max(0.05f, shuffleJump.y);
         for (float t = 0f; t < T; t += Time.deltaTime)
         {
@@ -420,6 +423,7 @@ public partial class MapGameController
             if (m.t == null) continue;
             m.t.position = m.to;
             SpawnWorldFx(boosterLandFx, new Vector3(m.to.x, 0.05f, m.to.z));
+            Sfx(AudioKeys.SFX_CAR_PARK);   // đáp xuống ô mới (chống spam: nhiều xe đáp cùng lúc chỉ kêu 1 lần)
         }
         // Xe vừa được đưa lên row0: nổ sao báo "đây là nước đi".
         foreach (var (a, ia, _, _) in plan)
@@ -546,6 +550,8 @@ public partial class MapGameController
     private IEnumerator PickJump(Column col, int idx, Action onFrame = null)
     {
         Transform pivot = col.Cars[idx];
+        StopWobble(pivot);
+        Sfx(AudioKeys.SFX_CAR_PICK);
         col.Cars.RemoveAt(idx);
         col.Colors.RemoveAt(idx);
         SetOutline(pivot, false);

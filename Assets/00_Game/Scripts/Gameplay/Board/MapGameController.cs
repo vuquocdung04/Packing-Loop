@@ -242,6 +242,7 @@ public partial class MapGameController : MonoBehaviour
         int level = s_restartLevel >= 0 ? s_restartLevel : startLevel;
         s_restartLevel = -1;
         LoadLevel(level);
+        if (AudioManager.Instance != null) AudioManager.Instance.PlayMusic(AudioKeys.GAMEPLAY_MUSIC);
     }
 
     private static int s_restartLevel = -1;
@@ -266,6 +267,7 @@ public partial class MapGameController : MonoBehaviour
         _keyBusy.Clear();
         _roadKeys.Clear();
         _keyCarBody.Clear();
+        _wobbles.Clear();
         _jelly.Clear();
         _pushers.Clear();
         _idleTime.Clear();
@@ -409,8 +411,14 @@ public partial class MapGameController : MonoBehaviour
     }
 
     /// <summary>Road đầy mà vẫn tap → biển nảy nhẹ báo hiệu.</summary>
+    private static void Sfx(string key)
+    {
+        if (AudioManager.Instance != null) AudioManager.Instance.PlaySfx(key);
+    }
+
     private void PunchSign()
     {
+        Sfx(AudioKeys.SFX_UNSELECTABLE);   // tap mà road đầy → âm "không đi được"
         if (roadSign == null) return;
         if (_signScale0 == Vector3.zero) _signScale0 = roadSign.localScale;
         if (_signPunch != null) StopCoroutine(_signPunch);
@@ -934,6 +942,7 @@ public partial class MapGameController : MonoBehaviour
         }
 
         // Mở khoá: quai bật lên, rồi cả chìa + ổ phình nhẹ và thu về 0.
+        Sfx(AudioKeys.SFX_KEY_UNLOCK);   // chìa cắm vào ổ, quai bật
         Transform shackle = FindDeep(lockT, "Lock_Circular_Part_M");
         if (shackle != null)
         {
@@ -1045,6 +1054,7 @@ public partial class MapGameController : MonoBehaviour
             ColumnContainer box = col.ContainerObj;
             col.ContainerObj = null;
             if (box == null) { Reveal(); continue; }
+            Sfx(AudioKeys.SFX_BOX_BREAK);
             if (containerOpenFx != null) Destroy(Instantiate(containerOpenFx, box.transform.position + Vector3.up * 0.6f, containerOpenFx.transform.rotation), 3f);
             box.Open(containerOpenTime.x, containerOpenTime.y, Reveal);
 
@@ -1338,8 +1348,20 @@ public partial class MapGameController : MonoBehaviour
         // Chỉ tap được khu dưới (lot). Cột trên road không tap — xe road chỉ ra khi bị xe khác chen vào đẩy ra.
         if (lot != null)
         {
+            // Tap trúng 1 xe: row0 → chạy (không đi được thì lắc); hàng sau → lắc + âm "không chọn được".
+            if (TryFindLotCar(ray, out Column tc, out int ti))
+            {
+                if (ti == 0) { if (!Launch(tc)) Wobble(tc.Cars.Count > 0 ? tc.Cars[0] : null); }
+                else { Sfx(AudioKeys.SFX_UNSELECTABLE); Wobble(tc.Cars[ti]); }
+                return;
+            }
+            // Tap vào cột nhưng không trúng xe nào (khoảng trống) → vẫn cho xe đầu chạy cho dễ bấm.
             int c = ColumnAt(_lotCols, hit, (lot.ColumnSize.x + lot.ColumnSpacingX) * 0.5f);
-            if (c >= 0) Launch(_lotCols[c]);
+            if (c >= 0)
+            {
+                Column col = _lotCols[c];
+                if (!Launch(col) && col.Cars.Count > 0) Wobble(col.Cars[0]);
+            }
         }
     }
 
@@ -1368,25 +1390,66 @@ public partial class MapGameController : MonoBehaviour
     /// Tap cột (road hoặc lot). Xe đầu có link → xe kia cũng phải là xe đầu cột của nó (road hay lot đều được) và cột đó
     /// ra được, rồi cả 2 cùng ra (link gỡ ngay khi ra). Không đủ điều kiện → không làm gì.
     /// </summary>
-    private void Launch(Column col)
+    /// <returns>true nếu xe đầu cột (và xe link) đã ra; false nếu không đi được (đã phát âm "không chọn được").</returns>
+    private bool Launch(Column col)
     {
-        if (!CanLaunch(col)) return;
+        // Tap xe không đi được (ổ khoá đứng đầu, xe link mà xe kia chưa ra được…) → âm "không chọn được". Cột trống thì im.
+        if (!CanLaunch(col)) { if (col.Cars.Count > 0) Sfx(AudioKeys.SFX_UNSELECTABLE); return false; }
         Transform head = col.Cars[0];
         if (_links.TryGetValue(head, out Link link))
         {
             Transform other = link.A == head ? link.B : link.A;
             Column oc = HeadColumn(other);
-            if (oc == null || oc == col || !CanLaunch(oc)) return;
-            if (RoadFull(2)) { PunchSign(); return; }
+            if (oc == null || oc == col || !CanLaunch(oc)) { Sfx(AudioKeys.SFX_UNSELECTABLE); return false; }
+            if (RoadFull(2)) { PunchSign(); return false; }
             Unlink(link);
             LaunchAny(col);
             LaunchAny(oc);
         }
         else
         {
-            if (col.IsLot && RoadFull(1)) { PunchSign(); return; }
+            if (col.IsLot && RoadFull(1)) { PunchSign(); return false; }
             LaunchAny(col);
         }
+        return true;
+    }
+
+    // ================= LẮC (WOBBLE) KHI TAP KHÔNG ĐI ĐƯỢC =================
+
+    [BoxGroup("Khu dưới"), LabelText("Lắc khi không đi được: góc / thời gian / số nhịp"), SerializeField]
+    private Vector3 tapWobble = new(12f, 0.38f, 3f);
+    private readonly Dictionary<Transform, Coroutine> _wobbles = new();
+
+    /// <summary>Xe lắc trái-phải quanh trục đứng, tắt dần (báo "xe này chưa đi được").</summary>
+    private void Wobble(Transform car)
+    {
+        if (car == null) return;
+        if (_wobbles.TryGetValue(car, out Coroutine running) && running != null) StopCoroutine(running);
+        _wobbles[car] = StartCoroutine(WobbleRoutine(car));
+    }
+
+    private IEnumerator WobbleRoutine(Transform car)
+    {
+        Quaternion baseRot = car.rotation;
+        float T = Mathf.Max(0.05f, tapWobble.y);
+        for (float t = 0f; t < T; t += Time.deltaTime)
+        {
+            if (car == null) yield break;
+            float u = t / T;
+            float angle = tapWobble.x * Mathf.Sin(u * tapWobble.z * Mathf.PI * 2f) * (1f - u);
+            car.rotation = baseRot * Quaternion.AngleAxis(angle, Vector3.up);
+            yield return null;
+        }
+        if (car != null) car.rotation = baseRot;
+        _wobbles.Remove(car);
+    }
+
+    /// <summary>Xe sắp chạy đi → dừng lắc (không giành góc xoay với lúc chạy).</summary>
+    private void StopWobble(Transform car)
+    {
+        if (car == null || !_wobbles.TryGetValue(car, out Coroutine running)) return;
+        if (running != null) StopCoroutine(running);
+        _wobbles.Remove(car);
     }
 
     private Column HeadColumn(Transform car)
@@ -1497,7 +1560,10 @@ public partial class MapGameController : MonoBehaviour
     {
         if (col.Cars.Count == 0 || Ring == null) return;
         if (!_road.GetExitOpeningWorld(out Vector3 openC, out float openHalf)) return;
+        Sfx(AudioKeys.SFX_CAR_PICK);
         Transform pivot = col.Cars[0];
+        StopWobble(pivot);
+        pivot.rotation = Quaternion.LookRotation(Vector3.forward * col.ExitSign, Vector3.up);
         col.Cars.RemoveAt(0);
         col.Colors.RemoveAt(0);
         Reveal(pivot);
@@ -1791,6 +1857,7 @@ public partial class MapGameController : MonoBehaviour
 
     private void Park(Column col, RoadCar car)
     {
+        Sfx(AudioKeys.SFX_CAR_PARK);
         col.Incoming.Remove(car);
         col.Cars.Add(car.transform);
         col.Colors.Add(car.ColorKey);
@@ -1938,6 +2005,7 @@ public partial class MapGameController : MonoBehaviour
     {
         col.Clearing = true;
         string clearedColor = col.Colors.Count > 0 ? col.Colors[0] : null;
+        Sfx(AudioKeys.SFX_LANE_MATCH);
         yield return new WaitForSeconds(clearDelay);
         // Lan từ xe vừa đỗ (cuối cột) về xe đầu — như cú chạm của xe cuối làm cả cột "nổ".
         var cars = new List<Transform>(col.Cars);

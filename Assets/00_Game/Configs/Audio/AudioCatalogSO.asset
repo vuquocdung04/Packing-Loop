@@ -12,7 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 12a65e260967c474a8c5ba83cb8564f4, type: 3}
   m_Name: AudioCatalogSO
   m_EditorClassIdentifier: 
-  audioFolder: Assets/00_Game/Core/LoadingScene/Audio
   audioConfigs:
   - key: Click
     variants:
@@ -40,10 +39,10 @@ MonoBehaviour:
     maxPitch: 1.1
   - key: sfx-Lose
     variants:
-    - {fileID: 8300000, guid: 9df7fd47a5259de40b1e64282b9b777b, type: 3}
+    - {fileID: 8300000, guid: adda0fe60d567e0458f043a89d0f3e07, type: 3}
     volume: 1
-    minPitch: 0.7
-    maxPitch: 1.1
+    minPitch: 1
+    maxPitch: 1
   - key: sfx-RewardGiftbox
     variants:
     - {fileID: 8300000, guid: f0fe111667b857e4f8fb50a2c9c5ff48, type: 3}
@@ -52,15 +51,80 @@ MonoBehaviour:
     maxPitch: 1.1
   - key: sfx-Win
     variants:
-    - {fileID: 8300000, guid: c18767893d6d14b4eaa15d4f3be56bca, type: 3}
+    - {fileID: 8300000, guid: 56280dd7965b8754ab4eb879b865a35e, type: 3}
     volume: 1
-    minPitch: 0.7
-    maxPitch: 1.1
+    minPitch: 1
+    maxPitch: 1
   - key: Coins
     variants:
-    - {fileID: 8300000, guid: e755f6405b6ec4e29bb3cb26ddd8ba06, type: 3}
-    - {fileID: 8300000, guid: 0b15f962516b34304a9e82adf94fe1ac, type: 3}
-    - {fileID: 8300000, guid: 040b42137b4fd43008ba730a0c2a050f, type: 3}
-    volume: 1
-    minPitch: 0.7
+    - {fileID: 8300000, guid: bd9766725fddcaa49b59dff0d88e8c37, type: 3}
+    - {fileID: 8300000, guid: 56498dd951dd4eb44936fd7437ffbba1, type: 3}
+    volume: 0.9
+    minPitch: 0.95
     maxPitch: 1.1
+  - key: Gameplay Music
+    variants:
+    - {fileID: 8300000, guid: 4893222ec80c14f4c9e501271f7f7ec3, type: 3}
+    volume: 1
+    minPitch: 1
+    maxPitch: 1
+  - key: sfx-CarPick
+    variants:
+    - {fileID: 8300000, guid: fdb22c573c1255540b5a80d7822f3261, type: 3}
+    volume: 1
+    minPitch: 0.95
+    maxPitch: 1.08
+  - key: sfx-Unselectable
+    variants:
+    - {fileID: 8300000, guid: 70ac8fd5e73489c48bce746f082a5eb5, type: 3}
+    volume: 0.9
+    minPitch: 1
+    maxPitch: 1
+  - key: sfx-CarPark
+    variants:
+    - {fileID: 8300000, guid: 6f3c952e5f5f30649bdd0263e29c5da0, type: 3}
+    volume: 0.6
+    minPitch: 0.95
+    maxPitch: 1.1
+  - key: sfx-LaneMatch
+    variants:
+    - {fileID: 8300000, guid: 16fe25593a8aeaa438ae17bc85765c87, type: 3}
+    volume: 1
+    minPitch: 1
+    maxPitch: 1
+  - key: sfx-BoxBreak
+    variants:
+    - {fileID: 8300000, guid: 84f4cc0ad9f54f145970612a4c74fc6b, type: 3}
+    volume: 1
+    minPitch: 0.95
+    maxPitch: 1.05
+  - key: sfx-KeyUnlock
+    variants:
+    - {fileID: 8300000, guid: a73705a25d85d3a4db3e334bb83433ee, type: 3}
+    volume: 0.9
+    minPitch: 1
+    maxPitch: 1.05
+  - key: sfx-Popup
+    variants:
+    - {fileID: 8300000, guid: d8cb18a4320271544bc7865b521659aa, type: 3}
+    volume: 0.8
+    minPitch: 1
+    maxPitch: 1
+  - key: sfx-BoosterExtra
+    variants:
+    - {fileID: 8300000, guid: 0b8a519042b555341816d920c85966d0, type: 3}
+    volume: 1
+    minPitch: 1
+    maxPitch: 1
+  - key: sfx-BoosterShuffle
+    variants:
+    - {fileID: 8300000, guid: 62a9d80de6325f046a30f54e21ce0237, type: 3}
+    volume: 1
+    minPitch: 1
+    maxPitch: 1
+  - key: sfx-BoosterPick
+    variants:
+    - {fileID: 8300000, guid: 400afbb3e94e85945a5efab1d46f89d0, type: 3}
+    volume: 1
+    minPitch: 1
+    maxPitch: 1

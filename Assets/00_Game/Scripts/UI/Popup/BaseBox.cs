@@ -13,6 +13,8 @@ public abstract class BaseBox : MonoBehaviour
     [SerializeField] protected RectTransform mainPanel;
     [SerializeField] protected CanvasGroup canvasGroup;
     [SerializeField] protected List<Button> closeButtons = new();
+    [Tooltip("Âm khi popup mở (để trống = không phát).")]
+    [SerializeField] protected string openSound = AudioKeys.SFX_POPUP;
 
     private PopupEntry _setting;
     private CancellationTokenSource _animCts;
@@ -79,6 +81,8 @@ public abstract class BaseBox : MonoBehaviour
         {
             _postedOpen = true;
             PostEventSafe(EventID.POPUP_OPENED);
+            if (!instant && !string.IsNullOrEmpty(openSound) && AudioManager.Instance != null)
+                AudioManager.Instance.PlaySfx(openSound);
         }
 
         RunShow(anim, instant).Forget();
