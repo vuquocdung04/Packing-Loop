@@ -19,6 +19,7 @@ public class BoosterButton : MonoBehaviour
     [SerializeField] private TMP_Text amountText;
 
     public BoosterType Type => type;
+    public RectTransform Icon => transform.Find("Icon") as RectTransform;
     public event Action<BoosterButton> Clicked;
 
     private void Awake()

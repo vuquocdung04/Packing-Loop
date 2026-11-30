@@ -72,6 +72,9 @@ Shader "PackingLoop/CarToon"
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            // Global (Shader.SetGlobalFloat) — chỉnh "look" cho toàn bộ xe mà không sửa từng material.
+            half _PL_RampLook, _PL_RampGain, _PL_RampSat, _PL_AmbientK;
+
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             TEXTURE2D(_Ramp); SAMPLER(sampler_Ramp);
             TEXTURE2D(_layer_materialLayer); SAMPLER(sampler_layer_materialLayer);
@@ -137,6 +140,19 @@ Shader "PackingLoop/CarToon"
                 half3 shadowColor = (1 - saturate(ramp)) * _SColor.rgb;
                 half3 color = albedo * (accumulatedColors * _HColor.rgb + shadowColor);
 
+                // Kiểu "ramp làm màu chính" (_PL_RampLook = 1): ramp texture màu (sẫm → sáng) là màu cuối theo HƯỚNG đèn,
+                // không phụ thuộc cường độ đèn (scene để 0.2 cho mặt đất) → nóc sáng, hông sẫm, có khối như game gốc.
+                // Vùng mask (layer) vẫn pha màu layer. Chế độ Threshold (bánh, cản) giữ công thức cũ.
+                if (_PL_RampLook > 0.001 && _RampMode > 0.5)
+                {
+                    half3 lightTint = lightCol / max(max(lightCol.r, max(lightCol.g, lightCol.b)), 1e-3);
+                    half3 rampLit = ramp * lightTint * _PL_RampGain;
+                    half3 layerTint = lerp(half3(1, 1, 1), _BaseColor_materialLayer.rgb / max(Luminance(_BaseColor.rgb), 0.05), mask);
+                    half3 look = rampLit * layerTint;
+                    look = lerp(Luminance(look).xxx, look, _PL_RampSat);
+                    color = lerp(color, look, _PL_RampLook);
+                }
+
                 if (_UseSpecular > 0.5)
                 {
                     float3 h = SafeNormalize(light.direction + v);
@@ -157,7 +173,7 @@ Shader "PackingLoop/CarToon"
                             + saturate( n.z) * _TCP2_AMBIENT_FRONT.rgb + saturate(-n.z) * _TCP2_AMBIENT_BACK.rgb;
                 }
                 else ambient = SampleSH(n);
-                color += albedo * ambient;
+                color += albedo * ambient * lerp(1.0, _PL_AmbientK, _PL_RampLook * step(0.5, _RampMode));
 
                 color = MixFog(color, i.fog);
                 return half4(color, 1);

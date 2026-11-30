@@ -25,7 +25,7 @@
             "y": 7,
             "container": "Red",
             "cars": [
-                "Key:Red",
+                "Turquoise+Key:Red",
                 "Yellow",
                 "Yellow"
             ]
@@ -82,7 +82,6 @@
         {
             "cars": [
                 "Lock:Red",
-                "Turquoise",
                 "Turquoise"
             ]
         }

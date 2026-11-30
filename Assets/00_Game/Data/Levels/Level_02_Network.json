@@ -46,7 +46,7 @@
             "x": 3,
             "y": 3,
             "cars": [
-                "Key:Blue",
+                "Red+Key:Blue",
                 "LightGreen",
                 "LightGreen"
             ]
@@ -87,8 +87,7 @@
         },
         {
             "cars": [
-                "Lock:Blue",
-                "Red"
+                "Lock:Blue"
             ]
         },
         {

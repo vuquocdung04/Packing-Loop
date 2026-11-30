@@ -64,6 +64,9 @@ public class RoadCar : MonoBehaviour
         _width = width;
     }
 
+    /// <summary>Đổi màu logic (vd xe chở chìa giao chìa xong → thành xe màu thật, đỗ được vào cột).</summary>
+    public void SetColorKey(string colorKey) => ColorKey = colorKey;
+
     /// <summary>Truyền đà (vd xe đầu cột bị xe khác đâm vào đẩy ra): tốc độ hiện tại ít nhất là v.</summary>
     public void Kick(float v) => _v = Mathf.Max(_v, v);
 

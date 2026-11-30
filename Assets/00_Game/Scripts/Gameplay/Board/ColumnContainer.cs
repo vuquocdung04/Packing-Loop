@@ -66,28 +66,56 @@ public class ColumnContainer : MonoBehaviour
         }
     }
 
-    public void Open(float popTime, float shrinkTime, Action onRevealed)
+    [Header("Mở")]
+    [SerializeField, Tooltip("Độ cao nhấc lên (world).")] private float liftHeight = 3.2f;
+    [SerializeField, Tooltip("Nghiêng khi nhấc (độ).")] private float liftTilt = 14f;
+
+    /// <param name="popTime">Lấy đà (nén xuống).</param>
+    /// <param name="liftTime">Nhấc bay lên + thu nhỏ biến mất.</param>
+    /// <param name="onRevealed">Gọi lúc bắt đầu nhấc lên (xe bên dưới bắt đầu hiện).</param>
+    public void Open(float popTime, float liftTime, Action onRevealed)
     {
-        StartCoroutine(OpenRoutine(popTime, shrinkTime, onRevealed));
+        StartCoroutine(OpenRoutine(popTime, liftTime, onRevealed));
     }
 
-    private IEnumerator OpenRoutine(float popTime, float shrinkTime, Action onRevealed)
+    private IEnumerator OpenRoutine(float popTime, float liftTime, Action onRevealed)
     {
-        Vector3 s0 = transform.localScale;
+        Vector3 s0 = transform.localScale, p0 = transform.position;
+        Quaternion r0 = transform.rotation;
+
+        // 1) Lấy đà: thấp xuống, bè ra.
+        var squash = new Vector3(s0.x * 1.07f, s0.y * 0.84f, s0.z * 1.03f);
         for (float t = 0f; t < popTime; t += Time.deltaTime)
         {
-            float u = t / popTime;
-            transform.localScale = s0 * (1f + 0.08f * Mathf.Sin(u * Mathf.PI * 0.5f));
+            float u = Mathf.Sin(t / popTime * Mathf.PI * 0.5f);
+            transform.localScale = Vector3.Lerp(s0, squash, u);
             yield return null;
         }
+
+        // 2) Bật lên: xe bên dưới bắt đầu hiện; container nhấc cao, nghiêng, phồng rồi thu về 0.
         onRevealed?.Invoke();
-        Vector3 s1 = transform.localScale;
-        for (float t = 0f; t < shrinkTime; t += Time.deltaTime)
+        float side = UnityEngine.Random.value < 0.5f ? -1f : 1f;
+        Vector3 stretch = new Vector3(s0.x * 0.95f, s0.y * 1.2f, s0.z * 0.97f);
+        for (float t = 0f; t < liftTime; t += Time.deltaTime)
         {
-            float u = t / shrinkTime;
-            transform.localScale = new Vector3(s1.x * (1f + 0.15f * u), s1.y * (1f - u * u), s1.z * (1f + 0.05f * u));
+            float u = t / liftTime;
+            float up = 1f - (1f - u) * (1f - u);                      // bật nhanh rồi chậm dần
+            transform.position = p0 + Vector3.up * (liftHeight * up);
+            transform.rotation = r0 * Quaternion.Euler(0f, 0f, side * liftTilt * up);
+            // 0–35%: kéo dãn theo đà bật; 35–100%: thu nhỏ biến mất (InBack nhẹ).
+            Vector3 s = u < 0.35f
+                ? Vector3.Lerp(squash, stretch, u / 0.35f)
+                : stretch * Mathf.Max(0f, 1f - EaseIn((u - 0.35f) / 0.65f));
+            transform.localScale = s;
             yield return null;
         }
         Destroy(gameObject);
+    }
+
+    private static float EaseIn(float x)
+    {
+        const float c1 = 1.3f, c3 = c1 + 1f;
+        x = Mathf.Clamp01(x);
+        return c3 * x * x * x - c1 * x * x;
     }
 }
