@@ -46927,9 +46927,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CarLook
   rampLook: 1
-  brightness: 1.45
-  saturation: 1
-  ambient: 0.35
+  brightness: 1.4
+  saturation: 1.3
+  ambient: 0.2
 --- !u!4 &1893357081
 Transform:
   m_ObjectHideFlags: 0

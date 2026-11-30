@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Serialization;
 
 public class SceneTransitionManager : MonoBehaviour
 {
@@ -8,9 +9,12 @@ public class SceneTransitionManager : MonoBehaviour
 
     public static SceneTransitionManager Instance { get; private set; }
 
-    [SerializeField] private SquareTransition square;
+    [Tooltip("Phần hiển thị: SplashTransition (splash + thanh loading) hoặc SquareTransition (ô vuông).")]
+    [SerializeField, FormerlySerializedAs("square")] private SceneTransitionView square;
     public float transitionDurationOut = 1f;
     public float transitionDurationIn = 1f;
+    [Tooltip("Thanh loading chạy ít nhất chừng này giây (load nhanh quá thì thanh không nhảy phát đầy).")]
+    [SerializeField, Min(0f)] private float minLoadingTime = 0.8f;
     [SerializeField, Min(0f)] private float revealHoldTimeout = 10f;
 
     private bool isTransitioning;
@@ -25,7 +29,7 @@ public class SceneTransitionManager : MonoBehaviour
     {
         Instance = this;
 
-        if (square == null) square = FindAnyObjectByType<SquareTransition>(FindObjectsInactive.Include);
+        if (square == null) square = FindAnyObjectByType<SceneTransitionView>(FindObjectsInactive.Include);
         square.Hide();
     }
 
@@ -83,15 +87,16 @@ public class SceneTransitionManager : MonoBehaviour
         AsyncOperation operation = PreloadScene(sceneName);
         if (operation == null) return false;
 
-        TransitionAsync(operation, skipOutPhase).Forget();
+        TransitionAsync(operation, skipOutPhase, false).Forget();
         return true;
     }
 
+    /// <summary>Scene đã preload sẵn (vd màn Loading đã chạy đầy thanh) → thanh loading hiện đầy luôn, không chạy lại.</summary>
     public bool LoadScene(AsyncOperation preloaded, bool skipOutPhase = false)
     {
         if (preloaded == null || IsBusy()) return false;
 
-        TransitionAsync(preloaded, skipOutPhase).Forget();
+        TransitionAsync(preloaded, skipOutPhase, true).Forget();
         return true;
     }
 
@@ -111,7 +116,7 @@ public class SceneTransitionManager : MonoBehaviour
         return true;
     }
 
-    private async Awaitable TransitionAsync(AsyncOperation operation, bool skipOutPhase)
+    private async Awaitable TransitionAsync(AsyncOperation operation, bool skipOutPhase, bool preloaded)
     {
         isTransitioning = true;
         revealPending = true;
@@ -120,14 +125,25 @@ public class SceneTransitionManager : MonoBehaviour
         try
         {
             square.Prepare();
+            if (preloaded) square.SetProgress(1f);
 
             if (skipOutPhase)
                 square.SetCovered();
             else
                 await square.Cover(transitionDurationOut);
 
-            while (operation.progress < SceneReadyProgress)
+            // Thanh loading: theo tiến độ load thật nhưng không nhanh hơn minLoadingTime; không bao giờ lùi.
+            float shown = preloaded ? 1f : 0f, elapsed = 0f;
+            square.SetProgress(shown);
+            while (operation.progress < SceneReadyProgress || shown < 1f)
+            {
                 await Awaitable.NextFrameAsync(destroyCancellationToken);
+                elapsed += Time.unscaledDeltaTime;
+                float byTime = minLoadingTime > 0f ? elapsed / minLoadingTime : 1f;
+                float byLoad = operation.progress / SceneReadyProgress;
+                shown = Mathf.Max(shown, Mathf.Min(byTime, byLoad, 1f));
+                square.SetProgress(shown);
+            }
 
             operation.allowSceneActivation = true;
 

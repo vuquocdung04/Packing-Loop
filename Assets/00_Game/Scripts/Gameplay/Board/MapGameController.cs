@@ -236,7 +236,24 @@ public partial class MapGameController : MonoBehaviour
         InitBoosters();
     }
 
-    private void Start() => LoadLevel(startLevel);
+    private void Start()
+    {
+        // Vừa "Khởi động lại" (load lại scene) → vào đúng level đang chơi, không về startLevel.
+        int level = s_restartLevel >= 0 ? s_restartLevel : startLevel;
+        s_restartLevel = -1;
+        LoadLevel(level);
+    }
+
+    private static int s_restartLevel = -1;
+
+    /// <summary>Chơi lại level hiện tại: nhớ level rồi load lại scene qua màn chuyển (SceneTransitionManager).</summary>
+    public static void RestartCurrentLevel()
+    {
+        var mg = FindAnyObjectByType<MapGameController>();
+        if (mg != null && mg._level >= 0) s_restartLevel = mg._level;
+        if (SceneTransitionManager.Instance != null && SceneTransitionManager.Instance.ReloadScene()) return;
+        UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+    }
 
     private void ClearLevel()
     {
