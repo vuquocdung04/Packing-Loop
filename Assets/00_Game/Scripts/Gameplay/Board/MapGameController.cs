@@ -2,12 +2,15 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using Sirenix.OdinInspector;
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Gameplay chạy trên RoadMapBuilder + level JSON (LevelData). Luật giống ColumnTapController:
-/// - Tap cột → xe đầu (sát miệng RA) chạy ra, chờ ở vạch sát làn, nhập làn khi trống; các xe sau dồn lên.
+/// Gameplay chạy trên RoadMapBuilder + level JSON (LevelData):
+/// - CHỈ tap khu dưới (lot): xe đầu lot chạy lên road. Cột trên road không tap được.
+/// - Xe trên road rẽ vào cột có xe cuối cùng màu (ưu tiên cột mà vào là hoàn thành); cột đầy → xe đầu cột bị ĐẨY ra
+///   road (chờ ở vạch sát làn, nhập làn khi trống), cả cột dồn lên → phản ứng dây chuyền.
 /// - Xe trên làn chạy ngược chiều kim đồng hồ (phải ↑, trên ←, trái ↓, dưới →) trên vòng ngoài.
 /// - Đường trong (nối 2 bên vòng ngoài): đường ngang chạy trái → phải, đường dọc trên → dưới. Xe vòng ngoài rẽ vào khi
 ///   đường đó có cột nhận được màu của nó; có barrier (map bật "Barrier + mũi tên nhập làn") thì bắt buộc rẽ.
@@ -25,6 +28,12 @@ public class MapGameController : MonoBehaviour
     [BoxGroup("Level"), LabelText("Tắt khi chơi"), Tooltip("Object cũ (BoardCars, LotCars, RoadLoop, RoadNetwork…) tắt trong Awake.")]
     [SerializeField] private List<GameObject> disableOnPlay = new();
 
+    [BoxGroup("Biển sức chứa road"), LabelText("Chữ n/max"), SerializeField] private TMP_Text roadCountText;   // Sign-ConveyorCount/.../SlotAmountText
+    [BoxGroup("Biển sức chứa road"), LabelText("Biển (nảy khi đầy mà tap)"), SerializeField] private Transform roadSign;
+    [BoxGroup("Biển sức chứa road"), LabelText("Màu chữ thường"), SerializeField] private Color roadCountColor = Color.white;
+    [BoxGroup("Biển sức chứa road"), LabelText("Màu chữ khi đầy"), SerializeField] private Color roadFullColor = new(0.93f, 0.2f, 0.24f);
+
+    [BoxGroup("UI"), LabelText("Top bar (Level N)"), SerializeField] private GameTopBar topBar;
     [BoxGroup("Khu dưới"), SerializeField] private ColumnAreaBuilder lot;
     [BoxGroup("Khu dưới"), LabelText("Sức chứa 1 cột"), SerializeField, Min(1)] private int lotCapacity = 3;
     [BoxGroup("Khu dưới"), LabelText("Khe giữa 2 xe (unit)"), SerializeField] private float lotSpacingY = 0.85f;
@@ -50,10 +59,72 @@ public class MapGameController : MonoBehaviour
     [BoxGroup("Xe ẩn"), LabelText("Lệch trên màn hình (world)"), SerializeField] private Vector2 hiddenOffset = Vector2.zero;
     [BoxGroup("Xe ẩn"), LabelText("FX lộ màu"), SerializeField] private GameObject hiddenRevealFx;               // FxHidden
 
+
+    [Serializable] public struct ColorSprite { public string color; public Sprite sprite; }
+    [BoxGroup("Container"), LabelText("Prefab"), SerializeField] private ColumnContainer containerPrefab;        // ColumnContainer
+    [BoxGroup("Container"), LabelText("Sticker theo màu xe"), Tooltip("Màu = key xe (phần sau CarColor-). Tên sticker gốc lệch màu giống tên material xe.")]
+    [SerializeField] private List<ColorSprite> containerStickers = new();
+    [BoxGroup("Container"), LabelText("Rộng (× rộng ô)"), SerializeField] private float containerWidth = 0.92f;
+    [BoxGroup("Container"), LabelText("Thời gian phình / thu"), SerializeField] private Vector2 containerOpenTime = new(0.12f, 0.28f);
+    [BoxGroup("Container"), LabelText("FX mở"), SerializeField] private GameObject containerOpenFx;
+
+    [BoxGroup("Link"), LabelText("Mesh vòm (car.007)"), SerializeField] private Mesh linkArchMesh;
+    [BoxGroup("Link"), LabelText("Mesh thanh nối (car.005)"), SerializeField] private Mesh linkBarMesh;
+    [BoxGroup("Link"), LabelText("Scale vòm (× scale xe)"), SerializeField] private float linkArchScale = 0.993f;
+    [BoxGroup("Link"), LabelText("Vòm lệch dọc xe (+ = về mũi)"), SerializeField] private float linkArchOffset = 0f;
+    [BoxGroup("Link"), LabelText("Thanh: rộng / dày"), SerializeField] private Vector2 linkBarSize = new(0.3f, 0.06f);
+    [BoxGroup("Link"), LabelText("Thanh cao hơn đỉnh vòm"), SerializeField] private float linkBarLift = -0.03f;
+    [BoxGroup("Link"), LabelText("Material khi xe ẩn"), SerializeField] private Material linkHiddenMaterial;
+    [BoxGroup("Link"), LabelText("FX gỡ link"), SerializeField] private GameObject linkBreakFx;
+
+    [BoxGroup("Hàng chờ khu dưới"), LabelText("Material viền xe"), SerializeField] private Material carOutlineMaterial; // CarOutline
+    [BoxGroup("Hàng chờ khu dưới"), LabelText("Khói ống xả"), SerializeField] private GameObject exhaustFx;           // FxExhaust
+    [BoxGroup("Hàng chờ khu dưới"), LabelText("Phụt lần đầu sau (s)"), SerializeField] private Vector2 exhaustFirst = new(1.5f, 3f);
+    [BoxGroup("Hàng chờ khu dưới"), LabelText("Các lần sau cách (s)"), SerializeField] private Vector2 exhaustEvery = new(2.5f, 5.5f);
+    [BoxGroup("Hàng chờ khu dưới"), LabelText("Ống xả: ngang (× rộng xe)"), SerializeField] private float exhaustSide = 0.28f;
+
+    [BoxGroup("Drift vào cột"), LabelText("Khói: tỉ lệ thời gian phát"), Tooltip("1 = phát liên tục (đề xuất); < 1 = ngắt quãng ngẫu nhiên."), Range(0f, 1f), SerializeField]
+    private float driftSmokeDuty = 1f;
+    [BoxGroup("Drift vào cột"), LabelText("Vệt bánh"), SerializeField] private GameObject driftSkidFx;    // FxDriftSkid
+    [BoxGroup("Drift vào cột"), LabelText("Khói"), SerializeField] private GameObject driftSmokeFx;      // FxDriftSmoke
+    [BoxGroup("Drift vào cột"), LabelText("Bánh sau: ngang / lùi (× rộng / dài xe)"), SerializeField] private Vector2 driftWheel = new(0.36f, 0.32f);
+    [BoxGroup("Drift vào cột"), LabelText("Ngừng khi lệch hướng cột < (độ)"), Tooltip("0 = không dùng."), SerializeField] private float driftStopAngle = 0f;
+    [BoxGroup("Drift vào cột"), LabelText("Ngắt khi bánh sau qua miệng cột (unit)"), Tooltip("Miệng cột = chỗ mũi tên tam giác."), SerializeField]
+    private float driftPastMouth = 1.4f;   // mũi tên "vào" nằm 0.48–0.76 trong miệng cột → qua mũi tên ~0.6
+
+    [BoxGroup("Key / Lock"), LabelText("Prefab chìa"), SerializeField] private GameObject keyPrefab;     // KeyItem
+    [BoxGroup("Key / Lock"), LabelText("Prefab ổ khoá"), SerializeField] private GameObject lockPrefab;  // LockItem
+    [BoxGroup("Key / Lock"), LabelText("Xe chở chìa (màu)"), Tooltip("Key màu xe — 'Purple' = xe đen thật (tên rip lệch). Để trống = chỉ có chìa, không xe.")]
+    [SerializeField] private string keyCarColor = "Purple";
+    [BoxGroup("Key / Lock"), LabelText("Scale chìa"), SerializeField] private float keyScale = 0.55f;
+    [BoxGroup("Key / Lock"), LabelText("Nghiêng chìa (độ)"), Tooltip("0 = dựng thẳng, vòng trên, răng dưới-phải (như game gốc).")]
+    [SerializeField] private float keyRoll = 0f;
+    [BoxGroup("Key / Lock"), LabelText("Scale ổ khoá"), SerializeField] private float lockScale = 0.85f;
+    [BoxGroup("Key / Lock"), LabelText("Thời gian bay / độ vồng"), SerializeField] private Vector2 keyFly = new(0.55f, 2.5f);
+    [BoxGroup("Key / Lock"), LabelText("FX mở khoá"), SerializeField] private GameObject keyLockFx;
+
     [BoxGroup("Chạy"), LabelText("Tốc độ tối đa (unit/s)"), SerializeField] private float speed = 12f;
     [BoxGroup("Chạy"), LabelText("Phanh (unit/s²)"), SerializeField] private float brake = 60f;
     [BoxGroup("Chạy"), LabelText("Tốc độ xoay (độ/s)"), SerializeField] private float turnSpeed = 720f;
     [BoxGroup("Chạy"), LabelText("Bán kính cua"), SerializeField] private float turnRadius = 1.2f;
+    [BoxGroup("Chạy"), LabelText("Giảm tốc khi cua"), SerializeField] private bool cornerSlow = false;
+    [BoxGroup("Chạy"), LabelText("Gia tốc ngang khi cua"), Tooltip("Tốc độ qua cua = √(giá trị này × bán kính). Nhỏ = cua chậm hơn."), SerializeField]
+    private float cornerLatAccel = 38f;
+    [BoxGroup("Chạy"), LabelText("Tăng tốc (unit/s²)"), Tooltip("Cao = bứt đi gần như ngay (xe từ lot lên / xe bị đẩy ra)."), SerializeField]
+    private float accel = 150f;
+    [BoxGroup("Chạy"), LabelText("Giảm tốc trước cua (unit/s²)"), SerializeField] private float cornerDecel = 55f;
+
+    [BoxGroup("Dồn xe"), LabelText("Thạch: biên độ"), SerializeField] private float jellyAmp = 0.08f;
+    [BoxGroup("Dồn xe"), LabelText("Thạch: thời gian (s)"), SerializeField] private float jellyTime = 0.4f;
+    [BoxGroup("Dồn xe"), LabelText("Thạch: số nhịp"), SerializeField] private float jellyWaves = 2.5f;
+    [BoxGroup("Chen vào cột"), LabelText("Chạm cản khi tâm cách (× dài xe)"), SerializeField] private float contactLen = 1f;
+    [BoxGroup("Chen vào cột"), LabelText("Đà tối thiểu khi đâm"), SerializeField] private float impactMinSpeed = 3f;
+    [BoxGroup("Chen vào cột"), LabelText("Tốc độ khi cua vào cột"), SerializeField] private float enterTurnSpeed = 5f;
+    [BoxGroup("Chen vào cột"), LabelText("Tốc độ dấn ga khi vào thẳng"), SerializeField] private float enterPushSpeed = 14f;
+    [BoxGroup("Chen vào cột"), LabelText("Gia tốc dấn ga"), SerializeField] private float enterAccel = 90f;
+    [BoxGroup("Chen vào cột"), LabelText("Khối cột bị đẩy: tốc tối đa"), SerializeField] private float pushSpeed = 14f;
+    [BoxGroup("Chen vào cột"), LabelText("Khối cột bị đẩy: gia tốc"), SerializeField] private float pushAccel = 90f;
+    [BoxGroup("Chen vào cột"), LabelText("Khối cột bị đẩy: phanh"), SerializeField] private float pushBrake = 70f;
     [BoxGroup("Nhập làn"), LabelText("Vạch chờ cách mép làn (× rộng xe)"), SerializeField] private float holdGap = 0.15f;
     [BoxGroup("Nhập làn"), LabelText("Xe phía sau phải cách (× quãng nhập)"), SerializeField] private float mergeLookBehind = 1f;
 
@@ -97,6 +168,14 @@ public class MapGameController : MonoBehaviour
         public readonly Dictionary<Transform, float> ShiftPitch = new();
         public Coroutine Shift;
         public bool Clearing, IsLot;
+        public int PendingPush;                          // số xe đầu sẽ bị đẩy ra (xe chen vào đang tới, chưa đẩy)
+        public float ShiftCap;                           // > 0: cột dồn không nhanh hơn xe đang đẩy (khớp chuyển động)
+        public bool Pushed;                              // đang dồn vì bị xe đâm đẩy → cả khối dồn cùng lúc, dừng thì nảy
+        public float BlockV;                             // tốc độ chung của khối cột đang bị đẩy
+        public RoadCar Pusher;                           // xe đang đẩy: khối bám sát cản xe này (xe quyết định nhịp)
+        public float Contact;                            // khoảng tâm–tâm khi chạm cản
+        public string Container;                         // != null: container màu này đang phủ cột
+        public ColumnContainer ContainerObj;
         public float ExitSign = -1f;                     // hướng z xe rời cột
         public ColumnSide Entry = ColumnSide.Top, Exit = ColumnSide.Bottom;
         public float X;
@@ -112,12 +191,13 @@ public class MapGameController : MonoBehaviour
             {
                 if (Capacity == 0 || Reserved < Capacity) return false;
                 string c0 = Colors.Count > 0 ? Colors[0] : Incoming[0].ColorKey;
+                if (IsItem(c0)) return false; // cột toàn chìa / ổ khoá không tính là đủ màu
                 foreach (string c in Colors) if (c != c0) return false;
                 foreach (RoadCar rc in Incoming) if (rc.ColorKey != c0) return false;
                 return true;
             }
         }
-        public bool Locked => Clearing || FullOneColor;
+        public bool Locked => Clearing || Container != null || FullOneColor;
         public string TailColor => Incoming.Count > 0 ? Incoming[^1].ColorKey : Colors.Count > 0 ? Colors[^1] : null;
     }
 
@@ -127,9 +207,17 @@ public class MapGameController : MonoBehaviour
     private readonly List<Column> _cols = new();
     private readonly List<Column> _lotCols = new();
     private Transform _carRoot;
-    private float _carLen = 2f, _carWidth = 1.8f;
+    private float _carLen = 2f, _carWidth = 1.8f, _carHeight = 1.2f;
     private int _level = -1;
     private readonly Dictionary<string, Material> _mats = new();
+
+    private class Link
+    {
+        public Transform A, B;
+        public readonly List<GameObject> Parts = new();
+    }
+    private readonly Dictionary<Transform, Link> _links = new();
+    private readonly Dictionary<string, List<(Transform car, string color, bool hidden)>> _pendingLinks = new();
 
     private Lane Ring => _lanes.Count > 0 ? _lanes[0] : null;
 
@@ -148,6 +236,18 @@ public class MapGameController : MonoBehaviour
         StopAllCoroutines();
         if (_carRoot != null) Destroy(_carRoot.gameObject);
         RoadCar.Moving.Clear();
+        _links.Clear();
+        _keyBusy.Clear();
+        _roadKeys.Clear();
+        _jelly.Clear();
+        _pushers.Clear();
+        _idleTime.Clear();
+        _nextPuff.Clear();
+        _itemColor.Clear();
+        _onRoad.Clear();
+        _shownRoadCount = -1;
+        if (_signPunch != null) { StopCoroutine(_signPunch); _signPunch = null; }
+        if (roadSign != null && _signScale0 != Vector3.zero) roadSign.localScale = _signScale0;
         _lanes.Clear();
         _branchAt.Clear();
         _cols.Clear();
@@ -160,8 +260,10 @@ public class MapGameController : MonoBehaviour
         index = Mathf.Clamp(index, 0, levels.Count - 1);
         ClearLevel();
         _level = index;
+        if (topBar != null) topBar.SetLevel(index + 1);
 
         LevelData data = JsonUtility.FromJson<LevelData>(levels[index].text);
+        _roadCapacity = Mathf.Max(0, data.roadCapacity);
         _road = null;
         foreach (RoadMapBuilder b in FindObjectsByType<RoadMapBuilder>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             if (b.Map != null && b.Map.name == data.road) _road = b;
@@ -177,7 +279,63 @@ public class MapGameController : MonoBehaviour
         BuildLanes();
         BuildColumns(data);
         BuildLot(data);
+        FinishObstacles(data);
         BuildEntriesAndExits();
+        CheckKeys();
+        UpdateRoadSign();
+    }
+
+    // ================= SỨC CHỨA ROAD =================
+    // Xe "trên road" = xe đã rời cột (lot hoặc bị đẩy khỏi cột road) và chưa rẽ vào cột nào.
+    // Xe rẽ vào cột đầy sẽ đẩy 1 xe ra → tính sẵn xe sắp bị đẩy (PendingPush) để số trên biển không nhảy.
+
+    private readonly HashSet<RoadCar> _onRoad = new();
+    private int _roadCapacity, _shownRoadCount = -1;
+    private Coroutine _signPunch;
+    private Vector3 _signScale0;
+
+    private int RoadCount
+    {
+        get
+        {
+            int n = _onRoad.Count;
+            foreach (Column c in _cols) n += c.PendingPush;
+            return n;
+        }
+    }
+
+    private bool RoadFull(int adding) => _roadCapacity > 0 && RoadCount + adding > _roadCapacity;
+
+    private void UpdateRoadSign()
+    {
+        if (roadCountText == null) return;
+        int n = RoadCount;
+        if (n == _shownRoadCount) return;
+        _shownRoadCount = n;
+        roadCountText.text = _roadCapacity > 0 ? $"{n}/{_roadCapacity}" : n.ToString();
+        roadCountText.color = _roadCapacity > 0 && n >= _roadCapacity ? roadFullColor : roadCountColor;
+    }
+
+    /// <summary>Road đầy mà vẫn tap → biển nảy nhẹ báo hiệu.</summary>
+    private void PunchSign()
+    {
+        if (roadSign == null) return;
+        if (_signScale0 == Vector3.zero) _signScale0 = roadSign.localScale;
+        if (_signPunch != null) StopCoroutine(_signPunch);
+        _signPunch = StartCoroutine(PunchSignRoutine());
+    }
+
+    private IEnumerator PunchSignRoutine()
+    {
+        const float T = 0.35f;
+        for (float t = 0f; t < T; t += Time.deltaTime)
+        {
+            float u = t / T;
+            roadSign.localScale = _signScale0 * (1f + 0.18f * Mathf.Sin(u * Mathf.PI * 3f) * (1f - u));
+            yield return null;
+        }
+        roadSign.localScale = _signScale0;
+        _signPunch = null;
     }
 
     private void MeasureCar()
@@ -186,6 +344,7 @@ public class MapGameController : MonoBehaviour
         Renderer r = t.GetComponentInChildren<Renderer>();
         _carLen = r.bounds.size.z;
         _carWidth = r.bounds.size.x;
+        _carHeight = r.bounds.size.y;
         DestroyImmediate(t.gameObject);
     }
 
@@ -201,24 +360,83 @@ public class MapGameController : MonoBehaviour
         mesh.transform.localScale = Vector3.one * carScale;
         mesh.AddComponent<MeshFilter>().sharedMesh = carMesh;
         var mr = mesh.AddComponent<MeshRenderer>();
-        mr.sharedMaterials = new[]
-        {
-            Mat("CarColor-" + color), Mat("CarColorWindow-" + color), Mat("CarColorHeadlight-" + color),
-            Mat("CarColorTaillight-" + color), Mat("CarWheel"), Mat("CarBumper"),
-        };
+        mr.sharedMaterials = CarMats(color);
         mesh.transform.position -= mr.bounds.center - pos; // tâm xe trùng pivot
+
+        // Viền đen (bật khi xe đứng hàng 0 khu dưới — xe sắp được tap).
+        if (carOutlineMaterial != null)
+        {
+            var o = new GameObject(OutlineName);
+            o.transform.SetParent(mesh.transform, false);
+            o.AddComponent<MeshFilter>().sharedMesh = OutlineMesh();
+            var or = o.AddComponent<MeshRenderer>();
+            var om = new Material[carMesh.subMeshCount];
+            for (int i = 0; i < om.Length; i++) om[i] = carOutlineMaterial;
+            or.sharedMaterials = om;
+            or.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            o.SetActive(false);
+        }
         return pivot;
     }
 
+    private const string OutlineName = "Outline";
+    private Mesh _outlineMesh;
+
+    /// <summary>
+    /// Bản sao mesh xe với pháp tuyến làm mượt (trung bình các đỉnh trùng vị trí) — viền nở theo pháp tuyến không bị
+    /// đứt ở cạnh gãy / chỗ nối các mảnh. Tạo 1 lần, dùng chung.
+    /// </summary>
+    private Mesh OutlineMesh()
+    {
+        if (_outlineMesh != null) return _outlineMesh;
+        Vector3[] v = carMesh.vertices, n = carMesh.normals;
+        var sum = new Dictionary<Vector3Int, Vector3>();
+        Vector3Int Key(Vector3 p) => new Vector3Int(Mathf.RoundToInt(p.x * 1e5f), Mathf.RoundToInt(p.y * 1e5f), Mathf.RoundToInt(p.z * 1e5f));
+        for (int i = 0; i < v.Length; i++)
+        {
+            Vector3Int k = Key(v[i]);
+            sum[k] = (sum.TryGetValue(k, out Vector3 s) ? s : Vector3.zero) + (i < n.Length ? n[i] : Vector3.zero);
+        }
+        var sn = new Vector3[v.Length];
+        for (int i = 0; i < v.Length; i++) sn[i] = sum[Key(v[i])].normalized;
+        _outlineMesh = new Mesh { name = carMesh.name + "_Outline", indexFormat = carMesh.indexFormat };
+        _outlineMesh.vertices = v;
+        _outlineMesh.normals = sn;
+        _outlineMesh.subMeshCount = carMesh.subMeshCount;
+        for (int s = 0; s < carMesh.subMeshCount; s++) _outlineMesh.SetTriangles(carMesh.GetTriangles(s), s);
+        _outlineMesh.RecalculateBounds();
+        return _outlineMesh;
+    }
+
+    private static void SetOutline(Transform car, bool on)
+    {
+        if (car == null) return;
+        Transform o = car.Find("Mesh/" + OutlineName);
+        if (o != null && o.gameObject.activeSelf != on) o.gameObject.SetActive(on);
+    }
+
+    private Material[] CarMats(string color) => new[]
+    {
+        Mat("CarColor-" + color), Mat("CarColorWindow-" + color), Mat("CarColorHeadlight-" + color),
+        Mat("CarColorTaillight-" + color), Mat("CarWheel"), Mat("CarBumper"),
+    };
+
     private Material Mat(string n) => _mats.TryGetValue(n, out Material m) ? m : null;
 
-    /// <summary>"?Red" trong JSON = xe đỏ đang ẩn.</summary>
+    private const string KeyColor = "Key", LockColor = "Lock";
+    private static bool IsItem(string color) => color == KeyColor || color == LockColor;
+
+    /// <summary>"?Red" trong JSON = xe đỏ đang ẩn. "Key" = xe chở chìa (cột road), "Lock" = ổ khoá (lot).</summary>
     private Transform SpawnCar(string raw, Vector3 pos, Vector3 nose, out string color)
     {
+        if (raw.StartsWith(KeyColor)) { color = KeyColor; return SpawnKey(pos, nose, ItemColor(raw)); }
+        if (raw.StartsWith(LockColor)) { color = LockColor; return SpawnLock(pos, ItemColor(raw)); }
         bool hidden = raw.StartsWith("?");
         color = hidden ? raw.Substring(1) : raw;
         Transform t = MakeCarObject(color, pos, nose, _carRoot);
-        t.gameObject.AddComponent<RoadCar>().Setup(color, speed, turnSpeed, brake, _carLen, _carWidth);
+        var rc = t.gameObject.AddComponent<RoadCar>();
+        rc.Setup(color, speed, turnSpeed, brake, _carLen, _carWidth);
+        rc.SetDriving(cornerSlow, cornerLatAccel, accel, cornerDecel);
         if (hidden) Hide(t, nose);
         return t;
     }
@@ -325,6 +543,7 @@ public class MapGameController : MonoBehaviour
             SetColumnArrows(col, true); // level trước có thể đã ẩn
         }
 
+        _pendingLinks.Clear();
         foreach (LevelData.ColumnData cd in data.columns)
         {
             int ci = _road.FindColumn(cd.x, cd.y);
@@ -335,13 +554,359 @@ public class MapGameController : MonoBehaviour
                 BlockColumn(col);
                 continue;
             }
-            foreach (string color in cd.cars)
+            foreach (string raw in cd.cars)
             {
-                if (string.IsNullOrEmpty(color)) continue;
+                if (string.IsNullOrEmpty(raw)) continue;
                 if (col.Cars.Count >= col.Capacity) { Debug.LogWarning($"[MapGame] Cột ({cd.x},{cd.y}) quá {col.Capacity} xe."); break; }
-                Transform t = SpawnCar(color, col.Slots[col.Cars.Count], Vector3.forward * col.ExitSign, out string real);
-                col.Cars.Add(t);
-                col.Colors.Add(real);
+                AddCar(col, raw, Vector3.forward * col.ExitSign);
+            }
+        }
+    }
+
+    /// <summary>Spec xe JSON: [?]Màu[#linkId]. Thêm vào cuối cột, ghi nhận link chờ ghép.</summary>
+    private void AddCar(Column col, string raw, Vector3 nose)
+    {
+        string spec = raw, linkId = null;
+        int h = spec.IndexOf('#');
+        if (h >= 0) { linkId = spec.Substring(h + 1); spec = spec.Substring(0, h); }
+        Transform t = SpawnCar(spec, col.Slots[col.Cars.Count], nose, out string real);
+        col.Cars.Add(t);
+        col.Colors.Add(real);
+        if (string.IsNullOrEmpty(linkId)) return;
+        if (!_pendingLinks.TryGetValue(linkId, out var list)) _pendingLinks[linkId] = list = new();
+        list.Add((t, real, spec.StartsWith("?")));
+    }
+
+    private bool InLot(Transform car)
+    {
+        foreach (Column c in _lotCols) if (c.Cars.Contains(car)) return true;
+        return false;
+    }
+
+    /// <summary>Sau khi có đủ xe road + lot: ghép link, rồi mới đóng container (container ẩn xe bên trong, kể cả phần link).</summary>
+    private void FinishObstacles(LevelData data)
+    {
+        foreach (var kv in _pendingLinks)
+        {
+            if (kv.Value.Count != 2) { Debug.LogWarning($"[MapGame] Link '#{kv.Key}' cần đúng 2 xe (đang có {kv.Value.Count})."); continue; }
+            // Link chỉ có ở khu dưới (lot) — cột road không tap được nên link trên road bỏ.
+            if (!InLot(kv.Value[0].car) || !InLot(kv.Value[1].car)) { Debug.LogWarning($"[MapGame] Link '#{kv.Key}' chỉ dùng cho xe ở lot — bỏ qua."); continue; }
+            CreateLink(kv.Value[0], kv.Value[1]);
+        }
+        _pendingLinks.Clear();
+
+        foreach (LevelData.ColumnData cd in data.columns)
+        {
+            if (cd.blocked || string.IsNullOrEmpty(cd.container)) continue;
+            int ci = _road.FindColumn(cd.x, cd.y);
+            if (ci >= 0) CloseContainer(_cols[ci], cd.container);
+        }
+    }
+
+    // ================= LINK =================
+
+    /// <summary>
+    /// 2 xe nối nhau (như Connected Car gốc): mỗi xe có vòm (car.007) chụp qua nóc màu xe đó, thanh dẹt (car.005) nối 2 đỉnh vòm,
+    /// mỗi nửa thanh màu xe bên đó. Chỉ ra được khi cả 2 cùng là xe đầu cột — tap 1 bên, cả 2 cùng ra, link gỡ.
+    /// </summary>
+    private void CreateLink((Transform car, string color, bool hidden) a, (Transform car, string color, bool hidden) b)
+    {
+        if (linkArchMesh == null || linkBarMesh == null) return;
+        var link = new Link { A = a.car, B = b.car };
+        // Vòm + nửa thanh trên mỗi xe mang màu CHÍNH xe đó (vàng–tím: xe vàng đeo đồ vàng, xe tím đeo đồ tím).
+        Vector3 topA = AddArch(link, a.car, a.color, a.hidden);
+        Vector3 topB = AddArch(link, b.car, b.color, b.hidden);
+        float y = Mathf.Max(topA.y, topB.y) + linkBarLift;
+        topA.y = topB.y = y;
+        Vector3 mid = (topA + topB) * 0.5f;
+        AddBarHalf(link, a.car, topA, mid, a.hidden ? linkHiddenMaterial : Mat("CarColor-" + a.color));
+        AddBarHalf(link, b.car, topB, mid, b.hidden ? linkHiddenMaterial : Mat("CarColor-" + b.color));
+        _links[a.car] = link;
+        _links[b.car] = link;
+    }
+
+    /// <summary>Vòm qua nóc xe, chân chạm mặt đường. Trả về đỉnh vòm (world).</summary>
+    private Vector3 AddArch(Link link, Transform car, string color, bool hidden)
+    {
+        float ground = car.position.y - _carHeight * 0.5f; // pivot = tâm bounds xe
+        var go = new GameObject("LinkArch");
+        go.transform.SetParent(car, false);
+        go.transform.localRotation = Quaternion.Euler(270f, 0f, 0f); // bề rộng vòm ngang thân xe, cao theo trục y
+        go.transform.localScale = Vector3.one * (carScale * linkArchScale);
+        go.transform.localPosition = new Vector3(0f, 0f, linkArchOffset);
+        go.AddComponent<MeshFilter>().sharedMesh = linkArchMesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = hidden ? linkHiddenMaterial : Mat("CarColor-" + color);
+        go.transform.position += Vector3.up * (ground - mr.bounds.min.y);
+        link.Parts.Add(go);
+        Bounds bb = mr.bounds;
+        return new Vector3(bb.center.x, bb.max.y, bb.center.z);
+    }
+
+    private void AddBarHalf(Link link, Transform car, Vector3 from, Vector3 to, Material mat)
+    {
+        Vector3 d = to - from;
+        float len = d.magnitude;
+        if (len < 1e-3f) return;
+        var go = new GameObject("LinkBar");
+        go.transform.SetParent(car, true);
+        go.transform.SetPositionAndRotation((from + to) * 0.5f, Quaternion.LookRotation(Vector3.up, d / len)); // y = dọc thanh, z = lên (thanh nằm dẹt)
+        Vector3 ms = linkBarMesh.bounds.size;
+        go.transform.localScale = Vector3.one;
+        Vector3 want = new Vector3(linkBarSize.x / ms.x, len / ms.y, linkBarSize.y / ms.z);
+        Vector3 ps = car.lossyScale;
+        go.transform.localScale = new Vector3(want.x / ps.x, want.y / ps.y, want.z / ps.z);
+        go.AddComponent<MeshFilter>().sharedMesh = linkBarMesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        link.Parts.Add(go);
+    }
+
+    private void Unlink(Link link)
+    {
+        _links.Remove(link.A);
+        _links.Remove(link.B);
+        Vector3 mid = (link.A.position + link.B.position) * 0.5f + Vector3.up * 1.2f;
+        foreach (GameObject g in link.Parts) if (g != null) Destroy(g);
+        link.Parts.Clear();
+        if (linkBreakFx != null) Destroy(Instantiate(linkBreakFx, mid, linkBreakFx.transform.rotation), 3f);
+    }
+
+    // ================= KEY / LOCK =================
+    // Key: chiếm 1 ô cột road như xe (dồn như xe) nhưng KHÔNG tap được khi đứng đầu cột.
+    // Lock: chiếm 1 ô cột lot, chặn tap cột lot đó.
+    // Key ở đầu cột road + Lock ở hàng 0 cột lot (cả 2 đứng yên) → chìa bay thẳng vào ổ, cả 2 biến mất, 2 cột dồn lên.
+
+    private const string KeyVisualName = "KeyVisual";
+    private const string ItemMaterialName = "Lock_Key"; // phần vàng của chìa / ổ khoá gốc → tô màu
+    private readonly HashSet<Transform> _keyBusy = new();
+    private readonly List<RoadCar> _roadKeys = new();   // xe chở chìa đang chạy trên road
+    private readonly Dictionary<Transform, string> _itemColor = new();
+
+    /// <summary>"Key:Yellow" / "Lock:Red" → màu (key xe); không ghi màu = Yellow.</summary>
+    private static string ItemColor(string raw)
+    {
+        int i = raw.IndexOf(':');
+        return i >= 0 && i + 1 < raw.Length ? raw.Substring(i + 1).Trim() : "Yellow";
+    }
+
+    /// <summary>Đổi material phần vàng (Lock_Key) sang material thân xe màu đó.</summary>
+    private void TintItem(GameObject go, string color)
+    {
+        Material m = Mat("CarColor-" + color);
+        if (m == null) return;
+        foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            Material[] ms = r.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < ms.Length; i++)
+                if (ms[i] != null && ms[i].name.StartsWith(ItemMaterialName)) { ms[i] = m; changed = true; }
+            if (changed) r.sharedMaterials = ms;
+        }
+    }
+
+    private Transform SpawnKey(Vector3 pos, Vector3 nose, string color)
+    {
+        Transform t;
+        if (!string.IsNullOrEmpty(keyCarColor))
+        {
+            t = MakeCarObject(keyCarColor, pos, nose, _carRoot);
+            t.name = "Car-Key";
+        }
+        else
+        {
+            t = new GameObject("Key").transform;
+            t.SetParent(_carRoot, false);
+            t.SetPositionAndRotation(pos, Quaternion.LookRotation(nose, Vector3.up));
+        }
+        if (keyPrefab != null)
+        {
+            Camera cam = Camera.main;
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(65f, 0f, 0f);
+            GameObject k = Instantiate(keyPrefab, t);
+            k.name = KeyVisualName;
+            // Mặt chìa quay về camera, dựng thẳng như game gốc; nổi trên nóc xe, đẩy về phía camera cho khỏi lẹm thân xe.
+            k.transform.rotation = camRot * Quaternion.Euler(0f, 0f, keyRoll) * Quaternion.Euler(0f, 90f, 0f);
+            k.transform.localScale = Vector3.one * keyScale;
+            Renderer kr = k.GetComponentInChildren<MeshRenderer>();
+            Vector3 want = pos + Vector3.up * (_carHeight * 0.5f + 0.15f) - camRot * new Vector3(0f, 0f, 1f);
+            if (kr != null) k.transform.position += want - kr.bounds.center;
+            TintItem(k, color);
+        }
+        t.name = "Key-" + color;
+        _itemColor[t] = color;
+        // Xe chở chìa chạy được trên road (khi bị đẩy ra khỏi cột) nhưng không bao giờ đỗ vào cột.
+        var krc = t.gameObject.AddComponent<RoadCar>();
+        krc.Setup(KeyColor, speed, turnSpeed, brake, _carLen, _carWidth);
+        krc.SetDriving(cornerSlow, cornerLatAccel, accel, cornerDecel);
+        return t;
+    }
+
+    private Transform SpawnLock(Vector3 pos, string color)
+    {
+        var t = new GameObject("Lock-" + color).transform;
+        t.SetParent(_carRoot, false);
+        t.SetPositionAndRotation(pos, Quaternion.identity);
+        _itemColor[t] = color;
+        if (lockPrefab == null) return t;
+        GameObject l = Instantiate(lockPrefab, t);
+        l.transform.localScale = Vector3.one * lockScale;
+        TintItem(l, color);
+        // Ổ khoá nằm ngửa trên mặt đường, tâm hình vào tâm ô.
+        Bounds b = new Bounds();
+        bool first = true;
+        foreach (MeshRenderer r in l.GetComponentsInChildren<MeshRenderer>())
+        {
+            if (first) { b = r.bounds; first = false; } else b.Encapsulate(r.bounds);
+        }
+        float ground = pos.y - _carHeight * 0.5f;
+        if (!first) l.transform.position += new Vector3(pos.x - b.center.x, ground + 0.02f - b.min.y, pos.z - b.center.z);
+        return t;
+    }
+
+    private static bool Settled(Column c) =>
+        c.Shift == null && c.Cars.Count > 0 && c.Slots.Count > 0 && (c.Cars[0].position - c.Slots[0]).sqrMagnitude < 0.01f;
+
+    /// <summary>
+    /// Chìa chỉ có tác dụng khi xe chở chìa đã bị đẩy ra road và đang chạy vòng: gặp ổ khoá CÙNG MÀU đứng yên ở hàng 0 lot
+    /// thì chìa bay vào. Chưa có ổ → chìa cứ trên nóc xe chạy vòng.
+    /// </summary>
+    private void CheckKeys()
+    {
+        for (int i = _roadKeys.Count - 1; i >= 0; i--)
+        {
+            RoadCar kc = _roadKeys[i];
+            if (kc == null) { _roadKeys.RemoveAt(i); continue; }
+            if (kc.Mode != RoadCar.State.Looping || _keyBusy.Contains(kc.transform)) continue;
+            _itemColor.TryGetValue(kc.transform, out string keyColor);
+            Column lc = null;
+            foreach (Column c in _lotCols)
+            {
+                if (!Settled(c) || c.Colors[0] != LockColor || _keyBusy.Contains(c.Cars[0])) continue;
+                _itemColor.TryGetValue(c.Cars[0], out string lockColor);
+                if (lockColor == keyColor) { lc = c; break; }
+            }
+            if (lc == null) continue;
+            _roadKeys.RemoveAt(i);
+            _keyBusy.Add(kc.transform);
+            _keyBusy.Add(lc.Cars[0]);
+            StartCoroutine(KeyToLock(kc, lc));
+        }
+    }
+
+    private IEnumerator KeyToLock(RoadCar kc, Column lc)
+    {
+        Transform keyCar = kc.transform, lockT = lc.Cars[0];
+        Transform key = keyCar.Find(KeyVisualName);
+
+        // Xe chở chìa dừng lại và biến mất (FX như clear) trong lúc chìa bay xuống ổ.
+        kc.Park();
+        _onRoad.Remove(kc);
+        if (key != null) key.SetParent(_carRoot, true);
+        if (!string.IsNullOrEmpty(keyCarColor)) StartCoroutine(PopAndVanish(keyCar));
+
+        // Chìa bay vồng vào ổ khoá, xoay thẳng lại, nhỏ dần chút.
+        if (key != null)
+        {
+            Camera cam = Camera.main;
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(65f, 0f, 0f);
+            Vector3 p0 = key.position, s0 = key.localScale;
+            Quaternion r0 = key.rotation, r1 = camRot * Quaternion.Euler(0f, 90f, 0f);
+            Vector3 p1 = lockT.position + Vector3.up * 0.3f - camRot * new Vector3(0f, 0f, 1.2f);
+            float T = Mathf.Max(0.05f, keyFly.x);
+            for (float t = 0f; t < T; t += Time.deltaTime)
+            {
+                float u = t / T, e = u * u * (3f - 2f * u);
+                key.position = Vector3.Lerp(p0, p1, e) + Vector3.up * (keyFly.y * Mathf.Sin(u * Mathf.PI));
+                key.rotation = Quaternion.Slerp(r0, r1, e);
+                key.localScale = s0 * Mathf.Lerp(1f, 0.8f, e);
+                yield return null;
+            }
+            key.position = p1;
+        }
+
+        // Mở khoá: quai bật lên, rồi cả chìa + ổ phình nhẹ và thu về 0.
+        Transform shackle = FindDeep(lockT, "Lock_Circular_Part_M");
+        if (shackle != null)
+        {
+            Vector3 sp = shackle.position;
+            for (float t = 0f; t < 0.12f; t += Time.deltaTime)
+            {
+                shackle.position = sp + Vector3.forward * (0.35f * lockScale * t / 0.12f); // quai nằm phía trên màn hình (+z)
+                yield return null;
+            }
+        }
+        if (keyLockFx != null) Destroy(Instantiate(keyLockFx, lockT.position + Vector3.up * 0.5f, keyLockFx.transform.rotation), 3f);
+        Vector3 ls0 = lockT.localScale, ks0 = key != null ? key.localScale : Vector3.one;
+        const float pop = 0.22f;
+        for (float t = 0f; t < pop; t += Time.deltaTime)
+        {
+            float u = t / pop, k = u < 0.35f ? Mathf.Lerp(1f, 1.15f, u / 0.35f) : Mathf.Lerp(1.15f, 0f, (u - 0.35f) / 0.65f);
+            lockT.localScale = ls0 * k;
+            if (key != null) key.localScale = ks0 * k;
+            yield return null;
+        }
+
+        int li = lc.Cars.IndexOf(lockT);
+        if (li >= 0) { lc.Cars.RemoveAt(li); lc.Colors.RemoveAt(li); }
+        _keyBusy.Remove(keyCar);
+        _keyBusy.Remove(lockT);
+        _itemColor.Remove(keyCar);
+        _itemColor.Remove(lockT);
+        if (key != null) Destroy(key.gameObject);
+        Destroy(lockT.gameObject);
+        if (keyCar != null) Destroy(keyCar.gameObject, clearShrinkTime + 0.1f);
+        StartShift(lc);
+        CheckKeys();
+    }
+
+    private static Transform FindDeep(Transform root, string name)
+    {
+        foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+        return null;
+    }
+
+    // ================= CONTAINER =================
+
+    /// <summary>
+    /// Container phủ kín cột (2 miệng), sticker màu trên nóc. Xe bên trong ẩn hẳn; cột không tap / không nhận xe.
+    /// Có cột cùng màu sticker được clear → container mở, lộ xe, cột hoạt động bình thường.
+    /// </summary>
+    private void CloseContainer(Column col, string color)
+    {
+        if (containerPrefab == null || col.Slots.Count == 0) return;
+        col.Container = color;
+        foreach (Transform car in col.Cars) car.gameObject.SetActive(false);
+
+        Vector3 top = _road.GetColumnMouthWorld(col.Index, true), bottom = _road.GetColumnMouthWorld(col.Index, false);
+        Vector3 c = (top + bottom) * 0.5f;
+        // Đầu container (cửa) quay về miệng ra của cột.
+        Quaternion rot = Quaternion.LookRotation(Vector3.forward * col.ExitSign, Vector3.up);
+        ColumnContainer box = Instantiate(containerPrefab, new Vector3(c.x, carY, c.z), rot, _carRoot);
+        Sprite sticker = null;
+        foreach (ColorSprite cs in containerStickers) if (cs.color == color) { sticker = cs.sprite; break; }
+        box.Fit(Mathf.Abs(top.z - bottom.z), _road.SlotSizeWorld.x * containerWidth, sticker);
+        col.ContainerObj = box;
+    }
+
+    private void OpenContainers(string color)
+    {
+        if (string.IsNullOrEmpty(color)) return;
+        foreach (Column col in _cols)
+        {
+            if (col.Container != color) continue;
+            col.Container = null;
+            Column cc = col;
+            ColumnContainer box = col.ContainerObj;
+            col.ContainerObj = null;
+            if (box == null) { Reveal(); continue; }
+            if (containerOpenFx != null) Destroy(Instantiate(containerOpenFx, box.transform.position + Vector3.up * 0.6f, containerOpenFx.transform.rotation), 3f);
+            box.Open(containerOpenTime.x, containerOpenTime.y, Reveal);
+
+            void Reveal()
+            {
+                foreach (Transform car in cc.Cars) if (car != null) car.gameObject.SetActive(true);
+                if (!cc.Clearing && cc.Incoming.Count == 0 && cc.FullOneColor) StartCoroutine(ClearColumn(cc));
+                else CheckKeys();
             }
         }
     }
@@ -416,11 +981,10 @@ public class MapGameController : MonoBehaviour
             for (int i = 0; i < lotCapacity; i++)
                 col.Slots.Add(new Vector3(x, carY, zTop - i * (_carLen + lotSpacingY) - _carLen * 0.5f));
             if (data.lot != null && c < data.lot.Count)
-                foreach (string color in data.lot[c].cars)
+                foreach (string raw in data.lot[c].cars)
                 {
-                    if (string.IsNullOrEmpty(color) || col.Cars.Count >= col.Capacity) continue;
-                    col.Cars.Add(SpawnCar(color, col.Slots[col.Cars.Count], Vector3.forward, out string real));
-                    col.Colors.Add(real);
+                    if (string.IsNullOrEmpty(raw) || col.Cars.Count >= col.Capacity) continue;
+                    AddCar(col, raw, Vector3.forward);
                 }
             _lotCols.Add(col);
         }
@@ -513,8 +1077,64 @@ public class MapGameController : MonoBehaviour
 
     // ================= INPUT =================
 
+    // ================= HÀNG CHỜ KHU DƯỚI =================
+
+    private readonly Dictionary<Transform, float> _idleTime = new(), _nextPuff = new();
+
+    /// <summary>
+    /// Hàng 0 khu dưới: xe có viền đen (sắp tap được). Đứng chờ lâu thì thỉnh thoảng phụt khói ống xả (thời điểm ngẫu nhiên).
+    /// </summary>
+    private void UpdateLotHeads()
+    {
+        float dt = Time.deltaTime;
+        foreach (Column col in _lotCols)
+            for (int i = 0; i < col.Cars.Count; i++)
+            {
+                Transform car = col.Cars[i];
+                if (car == null) continue;
+                bool isCar = !IsItem(col.Colors[i]) && car.Find(HiddenName) == null;
+                bool head = i == 0 && isCar;
+                SetOutline(car, head);
+                if (!head || col.Shift != null)
+                {
+                    _idleTime.Remove(car);
+                    _nextPuff.Remove(car);
+                    continue;
+                }
+                _idleTime.TryGetValue(car, out float idle);
+                idle += dt;
+                _idleTime[car] = idle;
+                if (!_nextPuff.TryGetValue(car, out float next))
+                    _nextPuff[car] = next = UnityEngine.Random.Range(exhaustFirst.x, exhaustFirst.y);
+                if (idle >= next)
+                {
+                    Puff(car);
+                    _nextPuff[car] = idle + UnityEngine.Random.Range(exhaustEvery.x, exhaustEvery.y);
+                }
+            }
+    }
+
+    private void Puff(Transform car)
+    {
+        if (exhaustFx == null) return;
+        float back = -_carLen * 0.5f, y = -_carHeight * 0.5f + 0.22f;
+        foreach (float side in new[] { -1f, 1f })
+        {
+            // Hai ống phụt lệch nhau chút cho tự nhiên.
+            if (UnityEngine.Random.value < 0.25f) continue;
+            GameObject g = Instantiate(exhaustFx, car);
+            g.transform.localPosition = new Vector3(side * _carWidth * exhaustSide, y, back);
+            g.transform.localRotation = Quaternion.identity;
+            g.transform.SetParent(_carRoot, true);   // khói không đi theo xe nếu xe vừa được tap
+            foreach (ParticleSystem ps in g.GetComponentsInChildren<ParticleSystem>()) ps.Play(true);
+            Destroy(g, 2f);
+        }
+    }
+
     private void Update()
     {
+        UpdateLotHeads();
+        UpdateRoadSign();
         Keyboard kb = Keyboard.current;
         if (kb != null)
             for (int i = 0; i < Mathf.Min(9, levels.Count); i++)
@@ -528,12 +1148,11 @@ public class MapGameController : MonoBehaviour
         if (!new Plane(Vector3.up, new Vector3(0f, _road.transform.position.y, 0f)).Raycast(ray, out float enter)) return;
         Vector3 hit = ray.GetPoint(enter);
 
-        int c = ColumnAt(_cols, hit, _road.SlotSizeWorld.x * 0.55f);
-        if (c >= 0) { Launch(_cols[c]); return; }
+        // Chỉ tap được khu dưới (lot). Cột trên road không tap — xe road chỉ ra khi bị xe khác chen vào đẩy ra.
         if (lot != null)
         {
-            c = ColumnAt(_lotCols, hit, (lot.ColumnSize.x + lot.ColumnSpacingX) * 0.5f);
-            if (c >= 0) LaunchFromLot(_lotCols[c]);
+            int c = ColumnAt(_lotCols, hit, (lot.ColumnSize.x + lot.ColumnSpacingX) * 0.5f);
+            if (c >= 0) Launch(_lotCols[c]);
         }
     }
 
@@ -563,9 +1182,53 @@ public class MapGameController : MonoBehaviour
 
     // ================= RA KHỎI CỘT =================
 
+    private bool CanLaunch(Column col)
+    {
+        if (col.Cars.Count == 0 || IsItem(col.Colors[0])) return false; // chìa / ổ khoá đứng đầu: không tap được
+        if (col.IsLot) return Ring != null && _road.GetExitOpeningWorld(out _, out _);
+        return !col.Locked && col.ExitLane != null;
+    }
+
+    /// <summary>
+    /// Tap cột (road hoặc lot). Xe đầu có link → xe kia cũng phải là xe đầu cột của nó (road hay lot đều được) và cột đó
+    /// ra được, rồi cả 2 cùng ra (link gỡ ngay khi ra). Không đủ điều kiện → không làm gì.
+    /// </summary>
     private void Launch(Column col)
     {
-        if (col.Cars.Count == 0 || col.Locked || col.ExitLane == null) return;
+        if (!CanLaunch(col)) return;
+        Transform head = col.Cars[0];
+        if (_links.TryGetValue(head, out Link link))
+        {
+            Transform other = link.A == head ? link.B : link.A;
+            Column oc = HeadColumn(other);
+            if (oc == null || oc == col || !CanLaunch(oc)) return;
+            if (RoadFull(2)) { PunchSign(); return; }
+            Unlink(link);
+            LaunchAny(col);
+            LaunchAny(oc);
+        }
+        else
+        {
+            if (col.IsLot && RoadFull(1)) { PunchSign(); return; }
+            LaunchAny(col);
+        }
+    }
+
+    private Column HeadColumn(Transform car)
+    {
+        foreach (Column c in _cols) if (c.Cars.Count > 0 && c.Cars[0] == car) return c;
+        foreach (Column c in _lotCols) if (c.Cars.Count > 0 && c.Cars[0] == car) return c;
+        return null;
+    }
+
+    private void LaunchAny(Column col)
+    {
+        if (col.IsLot) LaunchFromLot(col);
+        else LaunchOne(col);
+    }
+
+    private void LaunchOne(Column col)
+    {
         Transform pivot = col.Cars[0];
         col.Cars.RemoveAt(0);
         col.Colors.RemoveAt(0);
@@ -588,6 +1251,7 @@ public class MapGameController : MonoBehaviour
             car.Follow(path, RoadCar.State.Exiting, rc => StartOnLane(rc, l, join), holdIdx, rc => CanMerge(rc, l, join, mergeLen));
         }
         col.Leaving.Add(car);
+        _onRoad.Add(car);
         StartShift(col);
     }
 
@@ -647,6 +1311,11 @@ public class MapGameController : MonoBehaviour
     {
         int next = l.Closed ? (idx + 1) % l.P.Count : Mathf.Min(idx + 1, l.P.Count - 1);
         car.Loop(l.P, next, l.OnPoint);
+        if (car.ColorKey == KeyColor && !_roadKeys.Contains(car))
+        {
+            _roadKeys.Add(car);   // chìa giờ mới có tác dụng: tìm ổ khoá cùng màu ở hàng 0 lot
+            CheckKeys();
+        }
     }
 
     private void LaunchFromLot(Column col)
@@ -657,12 +1326,16 @@ public class MapGameController : MonoBehaviour
         col.Cars.RemoveAt(0);
         col.Colors.RemoveAt(0);
         Reveal(pivot);
+        SetOutline(pivot, false);   // rời hàng chờ → bỏ viền
+        _idleTime.Remove(pivot);
+        _nextPuff.Remove(pivot);
 
         var car = pivot.GetComponent<RoadCar>();
         List<Vector3> path = BuildLotExitPath(col, pivot.position, openC, openHalf, out int join, out int holdIdx, out float mergeLen);
         Lane ring = Ring;
         car.Follow(path, RoadCar.State.Exiting, rc => StartOnLane(rc, ring, join), holdIdx, rc => CanMerge(rc, ring, join, mergeLen));
         col.Leaving.Add(car);
+        _onRoad.Add(car);
         StartShift(col);
     }
 
@@ -748,20 +1421,61 @@ public class MapGameController : MonoBehaviour
 
     // ================= TRÊN LÀN =================
 
-    private bool CanPark(Column col, string color)
+    /// <summary>
+    /// Cột nhận thêm xe được không (chưa xét màu): còn chỗ, hoặc đầy nhưng đẩy được xe đầu ra road.
+    /// Cột sắp clear (đủ 1 màu), đang clear, đang bị container phủ: không nhận.
+    /// </summary>
+    private static bool CanAccept(Column c) =>
+        c.Entry != ColumnSide.None && !c.Clearing && c.Container == null && !c.FullOneColor &&
+        (c.Reserved - c.PendingPush < c.Capacity || (c.Cars.Count - c.PendingPush > 0 && c.ExitLane != null));
+
+    /// <summary>Xe màu này chen vào cột (đẩy xe đầu ra nếu đầy) thì cột thành đủ 1 màu?</summary>
+    private static bool Completes(Column c, string color)
     {
-        if (col.Clearing || col.Reserved >= col.Capacity) return false;
-        string tail = col.TailColor;
-        if (tail == color) return true;
-        // Cột trống = dự phòng: chỉ vào khi không còn cột nào đang chờ đúng màu này
-        // (tránh xe vừa ra lại chui về cột trống cũ / cột trống gần nhất, mãi không tới được cột cùng màu).
-        return tail == null && !HasMatchingColumn(color);
+        var seq = new List<string>(c.Colors);
+        foreach (RoadCar rc in c.Incoming) seq.Add(rc.ColorKey);
+        seq.RemoveRange(0, Mathf.Min(c.PendingPush, seq.Count)); // xe đầu sắp bị đẩy bởi xe đang tới
+        if (seq.Count >= c.Capacity) seq.RemoveAt(0); // xe đầu bị đẩy ra
+        seq.Add(color);
+        if (seq.Count != c.Capacity) return false;
+        foreach (string s in seq) if (s != color) return false;
+        return true;
     }
 
+    /// <summary>
+    /// Luật vào cột: xe cuối cột (xe nó sẽ đứng sau) cùng màu. Ưu tiên cột mà xe này vào là HOÀN THÀNH: còn cột như vậy
+    /// thì bỏ qua các cột cùng màu khác. Cột trống chỉ là dự phòng. Chìa / ổ khoá không bao giờ đỗ.
+    /// </summary>
+    private bool CanPark(Column col, string color)
+    {
+        if (IsItem(color) || !CanAccept(col)) return false;
+        string tail = col.TailColor;
+        // Cột trống = dự phòng: chỉ vào khi không còn cột nào đang chờ đúng màu này.
+        if (tail == null) return !HasMatchingColumn(color);
+        if (tail != color) return false;
+        return Completes(col, color) || !HasCompletingColumn(color);
+    }
+
+    /// <summary>
+    /// Còn cột nào đang chờ màu này không (để quyết định có được lấy cột trống dự phòng). Cột đang bị container che mà
+    /// xe cuối cùng màu cũng tính — xe phải chạy vòng chờ container mở, không được chui vào cột trống (nếu không, mở
+    /// container ra sẽ thiếu xe để đủ cột → kẹt level).
+    /// </summary>
     private bool HasMatchingColumn(string color)
     {
         foreach (Column c in _cols)
-            if (c.Entry != ColumnSide.None && !c.Clearing && c.Reserved < c.Capacity && c.TailColor == color) return true;
+        {
+            if (c.TailColor != color) continue;
+            if (CanAccept(c)) return true;
+            if (c.Container != null && c.Entry != ColumnSide.None) return true;
+        }
+        return false;
+    }
+
+    private bool HasCompletingColumn(string color)
+    {
+        foreach (Column c in _cols)
+            if (CanAccept(c) && c.TailColor == color && Completes(c, color)) return true;
         return false;
     }
 
@@ -792,8 +1506,13 @@ public class MapGameController : MonoBehaviour
     private void Enter(Lane lane, int idx, int c, RoadCar car)
     {
         Column col = _cols[c];
-        int slot = col.Reserved;
+        // Cột đầy: xe mới bám đuôi xe cuối cột; tới sát (còn pushLead) thì mới đẩy xe đầu ra road, cả cột dồn lên
+        // và xe mới trôi theo vào ô cuối — liền mạch, không lẹm xe.
+        bool needPush = col.Reserved - col.PendingPush >= col.Capacity && col.Cars.Count - col.PendingPush > 0;
+        if (needPush) col.PendingPush++;
+        int slot = Mathf.Min(col.Reserved - col.PendingPush, col.Capacity - 1);
         col.Incoming.Add(car);
+        _onRoad.Remove(car);   // rẽ vào cột → hết tính trên road (xe sắp bị đẩy ra đã tính qua PendingPush)
 
         float inward = col.Entry == ColumnSide.Top ? -1f : 1f, R = turnRadius;
         float laneZ = FindMouthLane(col, -inward, out Lane l, out int j) ? l.P[j].z : lane.P[idx].z;
@@ -802,7 +1521,97 @@ public class MapGameController : MonoBehaviour
         AddQuadBezier(path, p0, new Vector3(col.X, carY, laneZ), new Vector3(col.X, carY, laneZ + inward * R), 10);
         Vector3 target = col.Slots[Mathf.Min(slot, col.Slots.Count - 1)];
         path.Add(new Vector3(col.X, carY, target.z));
-        car.Follow(path, RoadCar.State.Entering, rc => Park(col, rc));
+        bool pushPending = needPush;
+        // Tâm–tâm khi 2 xe chạm cản; không vượt khoảng ô (ô ~1.96 < dài xe ~2.0) — nếu không xe không bao giờ tới được ô mình.
+        float spacing = col.Slots.Count > 1 ? Mathf.Abs(col.Slots[1].z - col.Slots[0].z) : _carLen;
+        float contact = Mathf.Min(_carLen * contactLen, spacing * 0.97f);
+        car.Follow(path, RoadCar.State.Entering, rc => Park(col, rc), -1, null, rc =>
+        {
+            // Xe phía trước trong cột: xe chen vào trước mình, hoặc xe cuối cột.
+            int me = col.Incoming.IndexOf(rc);
+            Transform front = me > 0 ? col.Incoming[me - 1].transform : col.Cars.Count > 0 ? col.Cars[^1] : null;
+            if (front == null) return float.PositiveInfinity;
+            Vector3 d = front.position - rc.transform.position; d.y = 0f;
+            bool aligned = Mathf.Abs(rc.transform.position.x - col.X) < _carWidth * 0.4f;
+            float gap = (aligned ? d.z * inward : d.magnitude) - contact;
+            if (pushPending)
+            {
+                // Chưa chạm: cột đứng yên, xe cứ lao tới (không phanh). Chạm cản xe cuối = VA CHẠM → đẩy.
+                if (gap > 0f || col.Cars.Count == 0) return float.PositiveInfinity;
+                pushPending = false;
+                col.PendingPush = Mathf.Max(0, col.PendingPush - 1);
+                col.Contact = contact;
+                Impact(col, rc);
+            }
+            // Đang đẩy: khối cột bám theo xe này → xe tự do dấn ga, không bị khối giới hạn (tránh khoá chéo).
+            if (col.Pushed && col.Pusher == rc) return float.PositiveInfinity;
+            return aligned ? gap : float.PositiveInfinity;   // đỗ thường: giữ sát cản xe trước, không lẹm
+        },
+        // Cua vào cột thì chậm; vào thẳng trục cột rồi thì dấn ga (đẩy nhanh).
+        rc => Mathf.Abs(rc.transform.position.x - col.X) < _carWidth * 0.4f ? enterPushSpeed : enterTurnSpeed,
+        enterAccel);
+        Vector3 entryMouth = _road.GetColumnMouthWorld(col.Index, col.Entry == ColumnSide.Top);
+        StartCoroutine(DriftFx(car, Vector3.forward * inward, entryMouth));
+    }
+
+    /// <summary>
+    /// Cua vào cột: vệt bánh ở 2 bánh sau + khói ở đuôi (particle gốc DriftLineTrail / DriftSmokeWhiteTrail, mô phỏng world).
+    /// Xe gần thẳng hướng vào cột thì ngừng phát; vệt đã vẽ tự mờ theo lifetime particle.
+    /// </summary>
+    private IEnumerator DriftFx(RoadCar car, Vector3 inward, Vector3 mouth)
+    {
+        if (driftSkidFx == null && driftSmokeFx == null) yield break;
+        Transform t = car.transform;
+        float y = -_carHeight * 0.5f + 0.03f, back = -_carLen * driftWheel.y;
+        var fx = new List<ParticleSystem>();
+        var smoke = new List<ParticleSystem>();
+        ParticleSystem Add(GameObject prefab, Vector3 local)
+        {
+            if (prefab == null) return null;
+            GameObject g = Instantiate(prefab, t);
+            g.transform.localPosition = local;
+            foreach (ParticleSystem ps in g.GetComponentsInChildren<ParticleSystem>()) { ps.Clear(true); ps.Play(true); }
+            if (!g.TryGetComponent(out ParticleSystem root)) return null;
+            fx.Add(root);
+            return root;
+        }
+        // Mỗi bánh sau: 1 vệt + 1 luồng khói (như game gốc).
+        foreach (float side in new[] { -1f, 1f })
+        {
+            Vector3 wheel = new Vector3(side * _carWidth * driftWheel.x, y, back);
+            Add(driftSkidFx, wheel);
+            ParticleSystem s = Add(driftSmokeFx, wheel + new Vector3(0f, 0.08f, -0.1f));
+            if (s != null) smoke.Add(s);
+        }
+        // Khói ngắt quãng không đều: mỗi luồng bật/tắt theo nhịp ngẫu nhiên riêng.
+        var nextToggle = new float[smoke.Count];
+
+        // Phát suốt đoạn vào cột (cua + dấn ga đẩy) tới khi xe đỗ — vệt / khói kéo dài từ làn vào tận trong cột.
+        // driftStopAngle > 0 thì ngừng sớm khi xe đã thẳng hướng cột (kiểu cũ).
+        for (float time = 0f; time < 4f; time += Time.deltaTime)
+        {
+            if (car == null || car.Mode != RoadCar.State.Entering) break;
+            if (driftStopAngle > 0f && time > 0.08f && Vector3.Angle(t.forward, inward) < driftStopAngle) break;
+            // Bánh sau qua miệng cột (mũi tên tam giác) một chút thì ngắt vệt.
+            float rearPast = (t.position.z - mouth.z) * inward.z - _carLen * driftWheel.y;
+            if (rearPast > driftPastMouth) break;
+            for (int k = 0; k < smoke.Count; k++)
+            {
+                if (smoke[k] == null || time < nextToggle[k]) continue;
+                var em = smoke[k].emission;
+                bool on = UnityEngine.Random.value < driftSmokeDuty;
+                em.enabled = on;
+                nextToggle[k] = time + (on ? UnityEngine.Random.Range(0.06f, 0.2f) : UnityEngine.Random.Range(0.04f, 0.16f));
+            }
+            yield return null;
+        }
+        foreach (ParticleSystem ps in fx)
+        {
+            if (ps == null) continue;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            ps.transform.SetParent(_carRoot, true);   // vệt ở lại trên đường, không đi theo xe
+            Destroy(ps.gameObject, ps.main.startLifetime.constantMax + 1f);
+        }
     }
 
     private void Park(Column col, RoadCar car)
@@ -812,6 +1621,21 @@ public class MapGameController : MonoBehaviour
         col.Colors.Add(car.ColorKey);
         car.Park();
         car.transform.rotation = Quaternion.LookRotation(Vector3.forward * col.ExitSign, Vector3.up);
+        bool pusher = _pushers.Remove(car.transform);
+        // Xe cuối vừa đỗ làm cột đủ 1 màu → clear NGAY (không chờ vòng dồn xe / xe đầu bị đẩy nhập làn xong).
+        if (!col.IsLot && !col.Clearing && col.Incoming.Count == 0 && col.FullOneColor)
+        {
+            if (col.Shift != null) { StopCoroutine(col.Shift); col.Shift = null; }
+            col.ShiftV.Clear();
+            col.ShiftPitch.Clear();
+            col.ShiftCap = 0f;
+            col.Pushed = false;
+            col.BlockV = 0f;
+            col.Pusher = null;
+            StartCoroutine(ClearColumn(col));
+            return;
+        }
+        if (pusher) Jelly(car.transform);   // xe đã đẩy cột, giờ dừng hẳn ở ô → nảy
         StartShift(col);
     }
 
@@ -841,6 +1665,55 @@ public class MapGameController : MonoBehaviour
 
             bool busy = col.Leaving.Count > 0;
             int n = Mathf.Min(col.Cars.Count, col.Slots.Count);
+
+            if (col.Pushed)
+            {
+                // Bị xe đâm đẩy: cả cột là 1 KHỐI — mọi xe cùng 1 vận tốc, cùng lúc (không xe nào chờ xe nào);
+                // tăng tốc nhanh theo đà cú đâm, phanh dừng đúng ô, rồi cả khối nảy nhẹ.
+                float remain = 0f;
+                for (int i = 0; i < n; i++) remain = Mathf.Max(remain, S(col.Slots[i]) - S(col.Cars[i].position));
+                bool slaved = n > 0 && col.Pusher != null && col.Pusher.Mode == RoadCar.State.Entering;
+                float stepB;
+                if (slaved)
+                {
+                    // Khối bám sát cản xe đang đẩy: xe đi bao nhiêu, cả hàng bị đẩy đi bấy nhiêu.
+                    float want = S(col.Pusher.transform.position) + col.Contact - S(col.Cars[n - 1].position);
+                    stepB = Mathf.Clamp(want, 0f, Mathf.Max(0f, remain));
+                    col.BlockV = dt > 0f ? stepB / dt : 0f;
+                }
+                else
+                {
+                    // Xe đẩy đã đỗ (hoặc không còn): khối trôi nốt phần còn lại theo đà rồi phanh.
+                    float vb = Mathf.Min(col.BlockV + pushAccel * dt, pushSpeed, Mathf.Sqrt(2f * pushBrake * Mathf.Max(0f, remain)));
+                    stepB = Mathf.Min(vb * dt, Mathf.Max(0f, remain));
+                    col.BlockV = vb;
+                }
+                float vbNow = col.BlockV;
+                for (int i = 0; i < n; i++)
+                {
+                    Transform car = col.Cars[i];
+                    float d = Mathf.Max(0f, S(col.Slots[i]) - S(car.position));
+                    car.position += Vector3.forward * (sign * Mathf.Min(stepB, d));
+                    car.rotation = baseRot;
+                }
+                col.BlockV = vbNow;
+                if (remain - stepB <= 1e-4f && !slaved)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        col.Cars[i].position = col.Slots[i];
+                        Jelly(col.Cars[i]);
+                    }
+                    col.Pushed = false;
+                    col.BlockV = 0f;
+                    col.Pusher = null;
+                    col.ShiftV.Clear();
+                    col.ShiftPitch.Clear();
+                }
+                yield return null;
+                continue;
+            }
+
             for (int i = 0; i < n; i++)
             {
                 Transform car = col.Cars[i];
@@ -854,10 +1727,16 @@ public class MapGameController : MonoBehaviour
                 float v0 = v;
                 bool started = v > 0f || elapsed >= i * shiftStagger;
                 if (dist <= 1e-4f || !started) v = 0f;
-                else v = Mathf.Min(v + shiftAccel * dt, shiftSpeed, Mathf.Sqrt(2f * shiftBrake * dist));
+                else v = Mathf.Min(v + shiftAccel * dt, col.ShiftCap > 0f ? Mathf.Min(shiftSpeed, col.ShiftCap) : shiftSpeed,
+                    Mathf.Sqrt(2f * shiftBrake * dist));
                 float step = Mathf.Min(v * dt, Mathf.Max(0f, dist));
                 if (step > 0f) car.position = p + Vector3.forward * (sign * step);
-                if (dist - step <= 1e-4f && goal >= target) { car.position = col.Slots[i]; v = 0f; }
+                if (dist - step <= 1e-4f && goal >= target)
+                {
+                    car.position = col.Slots[i];
+                    if (col.Pushed && v0 > 0.3f) Jelly(car);   // bị đẩy, dừng hẳn ở ô → nảy
+                    v = 0f;
+                }
                 col.ShiftV[car] = v;
 
                 float a = dt > 0f ? (v - v0) / dt : 0f;
@@ -876,6 +1755,9 @@ public class MapGameController : MonoBehaviour
         col.ShiftV.Clear();
         col.ShiftPitch.Clear();
         col.Shift = null;
+        col.ShiftCap = 0f;
+        col.Pushed = false;
+        CheckKeys();
         if (!col.IsLot && !col.Clearing && col.Incoming.Count == 0 && col.FullOneColor) StartCoroutine(ClearColumn(col));
     }
 
@@ -884,8 +1766,11 @@ public class MapGameController : MonoBehaviour
     private IEnumerator ClearColumn(Column col)
     {
         col.Clearing = true;
+        string clearedColor = col.Colors.Count > 0 ? col.Colors[0] : null;
         yield return new WaitForSeconds(clearDelay);
+        // Lan từ xe vừa đỗ (cuối cột) về xe đầu — như cú chạm của xe cuối làm cả cột "nổ".
         var cars = new List<Transform>(col.Cars);
+        cars.Reverse();
         foreach (Transform t in cars)
         {
             StartCoroutine(PopAndVanish(t));
@@ -896,10 +1781,68 @@ public class MapGameController : MonoBehaviour
         col.Cars.Clear();
         col.Colors.Clear();
         col.Clearing = false;
+        OpenContainers(clearedColor);
+    }
+
+    // ================= VA CHẠM KHI CHEN VÀO =================
+
+    /// <summary>
+    /// Xe chen vào chạm cản xe cuối cột: đà của nó truyền cho cả cột (dồn lên cùng tốc độ, không nhanh hơn xe đang đẩy),
+    /// xe đầu bật ra road với cùng đà, và sóng "thạch" chạy từ xe đâm → xe cuối → … → xe đầu.
+    /// </summary>
+    private void Impact(Column col, RoadCar hitter)
+    {
+        float v = Mathf.Max(impactMinSpeed, hitter.Speed);
+        Transform head = col.Cars[0];
+        col.BlockV = v;                                    // cả cột nhận đà ngay lúc chạm, dồn như 1 khối
+        col.Pusher = hitter;                               // khối bám sát cản xe đâm: xe tăng tốc → cả hàng bị đẩy theo
+        LaunchOne(col);                                    // xe đầu ra road, cột bắt đầu dồn
+        if (head != null && head.TryGetComponent(out RoadCar hr)) hr.Kick(Mathf.Max(v, pushSpeed));
+
+        // Nảy (thạch) KHÔNG ở lúc chạm mà ở lúc mỗi xe bị đẩy dừng hẳn tại ô (ShiftTo) / xe đẩy đỗ xong (Park).
+        col.Pushed = true;
+        _pushers.Add(hitter.transform);
+    }
+
+    private readonly HashSet<Transform> _pushers = new();   // xe đã đâm đẩy cột, nảy khi đỗ xong
+
+    // ================= THẠCH =================
+
+    private readonly Dictionary<Transform, Coroutine> _jelly = new();
+
+    /// <summary>Nảy nhẹ như thạch: nén dọc thân (z) + phình ngang/cao, dao động tắt dần.</summary>
+    private void Jelly(Transform car)
+    {
+        if (car == null || jellyAmp <= 0f || jellyTime <= 0f) return;
+        StopJelly(car);
+        _jelly[car] = StartCoroutine(JellyRoutine(car));
+    }
+
+    private void StopJelly(Transform car)
+    {
+        if (car == null || !_jelly.TryGetValue(car, out Coroutine co)) return;
+        if (co != null) StopCoroutine(co);
+        _jelly.Remove(car);
+        car.localScale = Vector3.one;
+    }
+
+    private IEnumerator JellyRoutine(Transform car)
+    {
+        for (float t = 0f; t < jellyTime; t += Time.deltaTime)
+        {
+            if (car == null) yield break;
+            float u = t / jellyTime;
+            float s = jellyAmp * Mathf.Sin(u * Mathf.PI * 2f * jellyWaves) * (1f - u) * (1f - u);
+            car.localScale = new Vector3(1f + s * 0.6f, 1f + s * 0.6f, 1f - s);
+            yield return null;
+        }
+        if (car != null) car.localScale = Vector3.one;
+        _jelly.Remove(car);
     }
 
     private IEnumerator PopAndVanish(Transform car)
     {
+        StopJelly(car);
         Vector3 s0 = car.localScale, p0 = car.position;
         float tPop = clearShrinkTime * 0.35f;
         bool fxDone = false;

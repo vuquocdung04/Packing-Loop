@@ -62,6 +62,8 @@ Shader "PackingLoop/CarToon"
         {
             Name "ForwardLit"
             Tags { "LightMode"="UniversalForward" }
+            // Đánh dấu vùng thân xe → viền (CarOutline) chỉ vẽ ngoài dáng xe, không lọt vào khe giữa các mảnh mesh.
+            Stencil { Ref 8 WriteMask 8 Comp Always Pass Replace }
 
             HLSLPROGRAM
             #pragma vertex vert

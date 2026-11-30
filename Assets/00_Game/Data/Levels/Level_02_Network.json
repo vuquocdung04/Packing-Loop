@@ -1,36 +1,36 @@
 {
     "road": "RoadMap_Network",
+    "roadCapacity": 7,
     "columns": [
         {
             "x": 1,
             "y": 7,
             "cars": [
-                "Yellow",
-                "Yellow"
+                "Blue",
+                "Red",
+                "Red"
             ]
         },
         {
             "x": 1,
             "y": 3,
             "cars": [
-                "Orange",
-                "Red"
+                "Red",
+                "Blue",
+                "Blue"
             ]
         },
         {
             "x": 2,
             "y": 7,
-            "cars": [
-                "Blue",
-                "Turquoise"
-            ]
+            "cars": []
         },
         {
             "x": 2,
             "y": 3,
             "cars": [
-                "Orange",
-                "Blue"
+                "Yellow",
+                "Yellow"
             ]
         },
         {
@@ -38,76 +38,61 @@
             "y": 7,
             "cars": [
                 "Yellow",
-                "Orange"
+                "Turquoise",
+                "Turquoise"
             ]
         },
         {
             "x": 3,
             "y": 3,
             "cars": [
-                "Turquoise",
-                "Red"
+                "Key:Blue",
+                "LightGreen",
+                "LightGreen"
             ]
         },
         {
             "x": 4,
             "y": 7,
-            "cars": [
-                "Blue",
-                "Orange"
-            ]
+            "cars": []
         },
         {
             "x": 4,
             "y": 3,
-            "cars": [
-                "Turquoise",
-                "Blue"
-            ]
+            "cars": []
         },
         {
             "x": 5,
             "y": 7,
-            "cars": [
-                "Orange"
-            ]
+            "cars": []
         },
         {
             "x": 5,
             "y": 3,
-            "cars": [
-                "Blue"
-            ]
+            "cars": []
         }
     ],
     "lot": [
         {
             "cars": [
-                "Yellow",
-                "Red",
-                "Yellow"
+                "Red#1",
+                "Turquoise"
             ]
         },
         {
             "cars": [
-                "Yellow",
-                "Turquoise",
-                "Blue"
-            ]
-        },
-        {
-            "cars": [
-                "Turquoise",
-                "Orange",
+                "LightGreen#1",
                 "Red"
             ]
         },
         {
             "cars": [
-                "Red",
-                "Red",
-                "Turquoise"
+                "Lock:Blue",
+                "Red"
             ]
+        },
+        {
+            "cars": []
         }
     ]
 }

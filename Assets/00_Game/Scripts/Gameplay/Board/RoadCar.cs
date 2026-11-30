@@ -33,6 +33,14 @@ public class RoadCar : MonoBehaviour
     private float _maxSpeed, _turnSpeed, _brake, _length, _width;
     private float _v;
 
+    // Cua thật: tốc độ ≤ √(gia tốc ngang / độ cong) ở mọi điểm phía trước (có tính quãng phanh tới đó),
+    // giảm tốc mềm (không giật), ra cua thì tăng tốc dần.
+    private float _latAccel = 22f, _accel = 28f, _cornerDecel = 40f, _lookAhead = 7f;
+    private bool _cornerSlow;                  // false = không giảm tốc khi cua
+    private Func<RoadCar, float> _extraFree;   // giới hạn khoảng trống thêm (vd bám đuôi xe cuối cột khi rẽ vào)
+    private Func<RoadCar, float> _speedCap;    // tốc độ mục tiêu riêng cho path này (vd cua chậm → vào thẳng dấn ga)
+    private float _accelOverride = -1f;
+
     private List<Vector3> _path;
     private int _next;
     private Action<RoadCar> _onPathDone;
@@ -56,8 +64,23 @@ public class RoadCar : MonoBehaviour
         _width = width;
     }
 
-    /// <summary>holdIdx: chỉ số điểm chờ trong path (-1 = không có); canPass: được qua vạch chưa.</summary>
-    public void Follow(List<Vector3> path, State mode, Action<RoadCar> onDone, int holdIdx = -1, Func<RoadCar, bool> canPass = null)
+    /// <summary>Truyền đà (vd xe đầu cột bị xe khác đâm vào đẩy ra): tốc độ hiện tại ít nhất là v.</summary>
+    public void Kick(float v) => _v = Mathf.Max(_v, v);
+
+    public void SetDriving(bool cornerSlow, float latAccel, float accel, float cornerDecel)
+    {
+        _cornerSlow = cornerSlow;
+        _latAccel = latAccel;
+        _accel = accel;
+        _cornerDecel = cornerDecel;
+    }
+
+    /// <summary>
+    /// holdIdx: chỉ số điểm chờ trong path (-1 = không có); canPass: được qua vạch chưa.
+    /// extraFree: giới hạn khoảng trống thêm mỗi frame (vd xe rẽ vào cột bám đuôi xe cuối cột).
+    /// </summary>
+    public void Follow(List<Vector3> path, State mode, Action<RoadCar> onDone, int holdIdx = -1, Func<RoadCar, bool> canPass = null,
+        Func<RoadCar, float> extraFree = null, Func<RoadCar, float> speedCap = null, float accelOverride = -1f)
     {
         _lane = null;
         _path = path;
@@ -65,12 +88,18 @@ public class RoadCar : MonoBehaviour
         _onPathDone = onDone;
         _holdIdx = canPass != null ? holdIdx : -1;
         _canPassHold = canPass;
+        _extraFree = extraFree;
+        _speedCap = speedCap;
+        _accelOverride = accelOverride;
         SetMode(mode);
     }
 
     public void Loop(List<Vector3> lane, int startIdx, Func<RoadCar, int, bool> onLanePoint)
     {
         _path = null;
+        _extraFree = null;
+        _speedCap = null;
+        _accelOverride = -1f;
         _lane = lane;
         _laneIdx = startIdx;
         _onLanePoint = onLanePoint;
@@ -81,6 +110,9 @@ public class RoadCar : MonoBehaviour
     {
         _path = null;
         _lane = null;
+        _extraFree = null;
+        _speedCap = null;
+        _accelOverride = -1f;
         _v = 0f;
         SetMode(State.Parked);
     }
@@ -167,7 +199,45 @@ public class RoadCar : MonoBehaviour
             }
             else free = Mathf.Min(free, dHold);
         }
+
+        if (_extraFree != null) free = Mathf.Min(free, _extraFree(this));
+        // Rẽ vào cột: dừng êm ở cuối path (ô đỗ) thay vì phanh gấp.
+        if (_path != null && Mode == State.Entering && _path.Count > 0) free = Mathf.Min(free, PathDistanceTo(_path.Count - 1));
         return Mathf.Max(0f, free);
+    }
+
+    /// <summary>
+    /// Tốc độ tối đa cho phép bây giờ theo các khúc cua phía trước: tại mỗi điểm gãy, v_cua = √(gia tốc ngang / độ cong),
+    /// cộng quãng phanh từ đây tới đó: v ≤ √(v_cua² + 2·phanh_cua·quãng).
+    /// </summary>
+    private float CornerLimit()
+    {
+        Vector3 prev = transform.position;
+        Vector3 dirPrev = transform.forward; dirPrev.y = 0f;
+        if (dirPrev.sqrMagnitude < 1e-6f) return _maxSpeed;
+        dirPrev.Normalize();
+        float dist = 0f, limit = _maxSpeed;
+        int n = _path != null ? _path.Count - _next : (_lane != null ? _lane.Count : 0);
+        for (int k = 0; k < n && dist < _lookAhead; k++)
+        {
+            Vector3 p = _path != null ? _path[_next + k] : _lane[(_laneIdx + k) % _lane.Count];
+            Vector3 seg = p - prev; seg.y = 0f;
+            float len = seg.magnitude;
+            if (len < 1e-3f) continue;
+            if (_lane != null && len > 3f * Mathf.Max(_length, 1f)) break; // nhảy cuối làn hở → dừng xét
+            Vector3 dir = seg / len;
+            float ang = Vector3.Angle(dirPrev, dir) * Mathf.Deg2Rad;
+            if (ang > 0.02f)
+            {
+                float curv = ang / Mathf.Max(len, 0.05f);                 // rad / unit
+                float vCorner = Mathf.Sqrt(_latAccel / curv);
+                limit = Mathf.Min(limit, Mathf.Sqrt(vCorner * vCorner + 2f * _cornerDecel * dist));
+            }
+            dist += len;
+            prev = p;
+            dirPrev = dir;
+        }
+        return limit;
     }
 
     private float PathDistanceTo(int idx)
@@ -182,9 +252,13 @@ public class RoadCar : MonoBehaviour
         if (Mode == State.Parked) return;
         float dt = Time.deltaTime;
 
-        // Tốc độ: chạy max ngay (không gia tốc), chỉ giảm khi cần phanh kịp trong khoảng trống.
+        // Tốc độ: tăng tốc / giảm tốc mềm theo khúc cua phía trước; phanh theo khoảng trống luôn ưu tiên (an toàn).
         float free = FreeDistance();
-        _v = Mathf.Min(_maxSpeed, Mathf.Sqrt(2f * _brake * free));
+        float target = _speedCap != null ? _speedCap(this)
+            : _cornerSlow ? Mathf.Min(_maxSpeed, CornerLimit()) : _maxSpeed;
+        float acc = _accelOverride > 0f ? _accelOverride : _accel;
+        _v = target > _v ? Mathf.Min(target, _v + acc * dt) : Mathf.Max(target, _v - _cornerDecel * dt);
+        _v = Mathf.Min(_v, Mathf.Sqrt(2f * _brake * free));
         float move = Mathf.Min(_v * dt, free);
 
         for (int guard = 0; move > 0f && guard < 64; guard++)

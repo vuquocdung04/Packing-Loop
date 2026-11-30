@@ -1,5 +1,6 @@
 {
     "road": "RoadMap_Loop",
+    "roadCapacity": 7,
     "columns": [
         {
             "x": 1,
@@ -7,27 +8,28 @@
             "cars": [
                 "Blue",
                 "Red",
-                "Turquoise",
-                "Yellow"
+                "Red",
+                "Red",
+                "Red"
             ]
         },
         {
             "x": 2,
             "y": 5,
             "cars": [
-                "Turquoise",
-                "Red",
-                "Orange",
-                "Red"
+                "Yellow",
+                "Blue",
+                "Blue",
+                "Blue",
+                "Blue"
             ]
         },
         {
             "x": 3,
             "y": 5,
             "cars": [
-                "Blue",
-                "Orange",
-                "Red",
+                "Yellow",
+                "Yellow",
                 "Yellow"
             ]
         },
@@ -35,34 +37,29 @@
             "x": 4,
             "y": 5,
             "cars": [
-                "Red",
                 "Turquoise",
-                "Yellow"
+                "Turquoise"
             ]
         },
         {
             "x": 5,
             "y": 5,
-            "cars": [
-                "Turquoise",
-                "Blue",
-                "Orange"
-            ]
+            "cars": []
         }
     ],
     "lot": [
         {
             "cars": [
-                "Orange",
-                "LightGreen",
-                "Blue"
+                "Red",
+                "Turquoise",
+                "LightGreen"
             ]
         },
         {
             "cars": [
                 "Yellow",
-                "LightGreen",
-                "Orange"
+                "Turquoise",
+                "LightGreen"
             ]
         },
         {
@@ -74,9 +71,7 @@
         },
         {
             "cars": [
-                "Blue",
-                "LightGreen",
-                "Yellow"
+                "LightGreen"
             ]
         }
     ]
