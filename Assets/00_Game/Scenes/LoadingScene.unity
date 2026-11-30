@@ -373,13 +373,25 @@ PrefabInstance:
       propertyPath: m_fontSize
       value: 43.25
       objectReference: {fileID: 0}
+    - target: {fileID: 265460699, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 265460703, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
       propertyPath: m_fontStyle
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 464181989, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 478370976, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 916065026, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1244712216, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
       propertyPath: m_Name
@@ -465,6 +477,14 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1333839603, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1564707726, guid: a874c2c8d61f4855979c62e7c73ed328, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -537,7 +557,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.AspectRatioFitter
   m_AspectMode: 4
-  m_AspectRatio: 0.56279904
+  m_AspectRatio: 1
 --- !u!114 &1329380532
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -558,7 +578,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 91cf2a4c0dc8a5b4fba419e628fcd377, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 976dcfbecdf8c9d4d961979cbbb30bf5, type: 2}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1

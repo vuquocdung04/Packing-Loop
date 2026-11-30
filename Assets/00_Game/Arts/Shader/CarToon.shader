@@ -13,6 +13,7 @@ Shader "PackingLoop/CarToon"
         _albedo_sat ("Albedo Saturation", Range(-2, 2)) = 1
 
         [Header(Ramp)]
+        [Toggle] _UseRampLook ("Dùng look xe (CarLook) — tắt cho container / barrier / chìa-ổ", Float) = 1
         [Enum(Threshold,0,Texture,1)] _RampMode ("Ramp Mode", Float) = 1
         [NoScaleOffset] _Ramp ("Ramp Texture (RGB)", 2D) = "gray" {}
         _RampTextureOffset ("Ramp Offset", Range(0, 1)) = 0.5
@@ -50,6 +51,7 @@ Shader "PackingLoop/CarToon"
             float4 _BaseMap_ST;
             half4 _BaseColor, _HColor, _SColor;
             half _albedo_sat;
+            half _UseRampLook;
             half _RampMode, _RampTextureOffset, _RampTextureSize, _RampThreshold, _RampSmoothing;
             half _UseSpecular; half4 _SpecularColor; half _SpecularRoughnessPBR;
             half _UseAmbient;
@@ -143,14 +145,15 @@ Shader "PackingLoop/CarToon"
                 // Kiểu "ramp làm màu chính" (_PL_RampLook = 1): ramp texture màu (sẫm → sáng) là màu cuối theo HƯỚNG đèn,
                 // không phụ thuộc cường độ đèn (scene để 0.2 cho mặt đất) → nóc sáng, hông sẫm, có khối như game gốc.
                 // Vùng mask (layer) vẫn pha màu layer. Chế độ Threshold (bánh, cản) giữ công thức cũ.
-                if (_PL_RampLook > 0.001 && _RampMode > 0.5)
+                half rampLook = _PL_RampLook * _UseRampLook;
+                if (rampLook > 0.001 && _RampMode > 0.5)
                 {
                     half3 lightTint = lightCol / max(max(lightCol.r, max(lightCol.g, lightCol.b)), 1e-3);
                     half3 rampLit = ramp * lightTint * _PL_RampGain;
                     half3 layerTint = lerp(half3(1, 1, 1), _BaseColor_materialLayer.rgb / max(Luminance(_BaseColor.rgb), 0.05), mask);
                     half3 look = rampLit * layerTint;
                     look = lerp(Luminance(look).xxx, look, _PL_RampSat);
-                    color = lerp(color, look, _PL_RampLook);
+                    color = lerp(color, look, rampLook);
                 }
 
                 if (_UseSpecular > 0.5)
@@ -173,7 +176,7 @@ Shader "PackingLoop/CarToon"
                             + saturate( n.z) * _TCP2_AMBIENT_FRONT.rgb + saturate(-n.z) * _TCP2_AMBIENT_BACK.rgb;
                 }
                 else ambient = SampleSH(n);
-                color += albedo * ambient * lerp(1.0, _PL_AmbientK, _PL_RampLook * step(0.5, _RampMode));
+                color += albedo * ambient * lerp(1.0, _PL_AmbientK, rampLook * step(0.5, _RampMode));
 
                 color = MixFog(color, i.fog);
                 return half4(color, 1);

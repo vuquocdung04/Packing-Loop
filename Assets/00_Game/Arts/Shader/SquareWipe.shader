@@ -9,6 +9,8 @@ Shader "Custom/SquareWipe"
         _Grid ("Grid (cols, 1/cols, delayScale, jitter)", Vector) = (9, 0.1111111, 0.57, 0.08)
         _InvSpread ("Inverse Spread", Float) = 2.857143
         _Feather ("Feather", Range(0, 0.05)) = 0.004
+        [Toggle] _UseTex ("Use Texture (RawImage texture, phủ kín màn hình)", Float) = 0
+        [HideInInspector] _MainTex ("Texture", 2D) = "white" {}
     }
 
     SubShader
@@ -46,9 +48,13 @@ Shader "Custom/SquareWipe"
             {
                 float4 vertex : SV_POSITION;
                 float2 grid   : TEXCOORD0;
+                float2 texUV  : TEXCOORD1;
                 fixed4 color  : COLOR;
             };
 
+            sampler2D _MainTex;
+            float4 _MainTex_TexelSize;
+            half _UseTex;
             fixed4 _ColorTop;
             fixed4 _ColorBottom;
             half   _Progress;
@@ -67,6 +73,13 @@ Shader "Custom/SquareWipe"
                 OUT.grid  = float2(IN.texcoord.x, (IN.texcoord.y - 0.5) / aspect) * _Grid.x;
                 OUT.color = lerp(_ColorBottom, _ColorTop, IN.texcoord.y);
                 OUT.color.a *= IN.color.a;
+
+                // Ảnh phủ kín màn hình giữ tỉ lệ (cover): màn hẹp hơn ảnh → cắt 2 bên, rộng hơn → cắt trên/dưới.
+                float texAspect = _MainTex_TexelSize.z / max(_MainTex_TexelSize.w, 1.0);
+                float2 uv = IN.texcoord - 0.5;
+                if (aspect < texAspect) uv.x *= aspect / texAspect;
+                else uv.y *= texAspect / aspect;
+                OUT.texUV = uv + 0.5;
 
                 return OUT;
             }
@@ -88,6 +101,7 @@ Shader "Custom/SquareWipe"
                 half inside   = (1.0h - smoothstep(halfSize - _Feather, halfSize + _Feather, dist)) * step(0.0001h, size);
 
                 fixed4 col = IN.color;
+                if (_UseTex > 0.5) col.rgb = tex2D(_MainTex, IN.texUV).rgb;
                 col.a *= inside;
 
                 return col;
