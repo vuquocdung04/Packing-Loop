@@ -5,8 +5,9 @@ using UnityEngine;
 
 /// <summary>
 /// Thanh booster đáy màn hình: 3 booster (+1, Shuffle, Pick) + nút Settings (SettingButton riêng).
-/// Giữ số lượt mỗi booster. Tap khi còn lượt → hỏi gameplay (<see cref="UseRequested"/>); gameplay tự gọi
-/// <c>consume</c> đúng lúc booster thực sự được dùng (Pick: lúc tap trúng xe) → mới trừ lượt.
+/// Số lượt mỗi booster lấy từ kho có lưu (<see cref="UseProfile.GetBooster"/>; người chơi mới = startAmount).
+/// Tap khi còn lượt → hỏi gameplay (<see cref="UseRequested"/>); gameplay tự gọi <c>consume</c> đúng lúc booster
+/// thực sự được dùng (Pick: lúc tap trúng xe) → mới trừ lượt (và lưu).
 /// </summary>
 [RequireComponent(typeof(CanvasGroup))]
 public class BoosterBar : MonoBehaviour
@@ -31,14 +32,14 @@ public class BoosterBar : MonoBehaviour
         _homeY = _rect.anchoredPosition.y;
         foreach (BoosterButton b in buttons)
             if (b != null) b.Clicked += OnClicked;
-        ResetAmounts();
+        LoadAmounts();
     }
 
-    /// <summary>Tạm thời: mỗi level reset về startAmount.</summary>
-    public void ResetAmounts()
+    /// <summary>Đọc lại số lượt từ kho đã lưu (đầu level / sau khi được thưởng booster).</summary>
+    public void LoadAmounts()
     {
         foreach (BoosterButton b in buttons)
-            if (b != null) SetAmount(b.Type, startAmount);
+            if (b != null) Show(b.Type, UseProfile.GetBooster(b.Type, startAmount));
     }
 
     public int GetAmount(BoosterType type) => _amounts.TryGetValue(type, out int n) ? n : 0;
@@ -56,7 +57,14 @@ public class BoosterBar : MonoBehaviour
         return new Vector2(Screen.width * 0.5f, Screen.height * 0.1f);
     }
 
+    /// <summary>Đặt số lượt + LƯU vào kho.</summary>
     public void SetAmount(BoosterType type, int amount)
+    {
+        Show(type, amount);
+        UseProfile.SetBooster(type, _amounts[type]);
+    }
+
+    private void Show(BoosterType type, int amount)
     {
         _amounts[type] = Mathf.Max(0, amount);
         foreach (BoosterButton b in buttons)

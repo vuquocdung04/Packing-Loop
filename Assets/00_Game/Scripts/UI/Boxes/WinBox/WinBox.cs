@@ -44,6 +44,12 @@ public class WinBox : BaseBox
 
     [Header("Unlock")]
     [SerializeField] private WinUnlock unlock;
+    [Tooltip("Màn nhận quà mốc giữa màn hình (rương bay ra, mở, bung coin / booster, Tap to continue).")]
+    [SerializeField] private WinGiftReveal giftReveal;
+    [Tooltip("Booster thưởng: bay từ giữa màn hình xuống nút này (Next).")]
+    [SerializeField] private float boosterFlyDuration = 0.65f;
+    [SerializeField] private float boosterFlyStagger = 0.12f;
+    [SerializeField] private string soundBooster = AudioKeys.SFX_BOOSTER_EXTRA;
 
     [Header("Multiplier")]
     [SerializeField] private WinMultiplier multiplier;
@@ -64,6 +70,10 @@ public class WinBox : BaseBox
     [SerializeField] private float barNextDelay = 0.4f;
     [Tooltip("Số coin bay lên top bar khi nhận quà mốc mở khoá (tối đa).")]
     [SerializeField] private int giftCoinCount = 8;
+    [Tooltip("Coin quà ra lần lượt, mỗi đồng cách nhau (s).")]
+    [SerializeField] private float giftCoinStep = 0.1f;
+    [Tooltip("Dự phòng: chạm mốc quà mà quá thời gian này coin chưa về top bar vẫn hiện nút.")]
+    [SerializeField] private float giftButtonsTimeout = 4f;
 
     [Header("Sound")]
     [SerializeField] private string soundReveal = AudioKeys.SFX_WIN;
@@ -81,6 +91,7 @@ public class WinBox : BaseBox
     private float lastTick;
     private Vector3 ribbonScale = Vector3.one;
     private bool granted;
+    private bool waitingGift;
     private Action onNext;
 
     /// <param name="rewardCoin">Coin thắng level (chưa nhân).</param>
@@ -151,7 +162,28 @@ public class WinBox : BaseBox
         sequence.Insert(openAt, CreateReveal());
         AppendTotal();
         if (unlock != null && unlock.IsShown) sequence.Append(unlock.Build());
-        sequence.AppendCallback(ShowButtons);
+
+        // Chạm mốc quà: nút chỉ hiện khi coin quà đã về top bar (OnGiftClaimed), để không cắt ngang khoảnh khắc nhận quà.
+        waitingGift = unlock != null && unlock.IsShown && unlock.WillClaim;
+        if (!waitingGift)
+        {
+            sequence.AppendCallback(ShowButtons);
+            return;
+        }
+
+        sequence.AppendInterval(giftButtonsTimeout);   // dự phòng: quà không bay vì lý do gì đó vẫn hiện nút
+        sequence.AppendCallback(() =>
+        {
+            if (giftReveal != null && giftReveal.IsOpen) return;   // đang chờ người chơi chạm "Tap to continue"
+            ShowButtonsAfterGift();
+        });
+    }
+
+    private void ShowButtonsAfterGift()
+    {
+        if (!waitingGift) return;
+        waitingGift = false;
+        ShowButtons();
     }
 
     private void Cache()
@@ -415,22 +447,109 @@ public class WinBox : BaseBox
     {
         Kill();
         Hit(totalCoin);
-        FlyCoins(totalCoin, amount, barCoinCount,
+        FlyCoins(totalCoin, amount, barCoinCount, barSpawnRadius, barDelayStep, false,
             left => { if (textTotal != null) textTotal.text = left.ToString(); },
             () => NextAfter(barNextDelay));
     }
 
-    /// <summary>Quà mốc mở khoá (coin đã lưu): coin bung từ ô quà rồi bay lên top bar. Không ảnh hưởng thưởng chính.</summary>
-    private void OnGiftClaimed(Transform from, int amount)
+    /// <summary>
+    /// Quà mốc mở khoá (coin đã lưu): coin lần lượt từng đồng rời ô quà bay lên top bar.
+    /// Đồng cuối tới → báo WinUnlock sang mốc mới + hiện nút. Không ảnh hưởng thưởng chính.
+    /// </summary>
+    private void OnGiftClaimed(Transform from, WinGift gift, Action done)
     {
-        FlyCoins(from, amount, giftCoinCount, null, null);
+        RefreshBoosterBar();
+
+        if (giftReveal == null)
+        {
+            // Không có màn nhận thưởng → chỉ cho coin bay từ ô quà.
+            FlyCoins(from, gift.coin, giftCoinCount, 0f, giftCoinStep, true, null, () =>
+            {
+                done?.Invoke();
+                ShowButtonsAfterGift();
+            });
+            return;
+        }
+
+        giftReveal.Play(from, gift, views => CollectGift(views, done));
+    }
+
+    /// <summary>
+    /// Người chơi chạm "Tap to continue": hiện nút, coin bay lên top bar, icon booster bay xuống nút Next.
+    /// Tất cả về đích → <paramref name="done"/> (WinUnlock sang mốc mới).
+    /// </summary>
+    private void CollectGift(List<WinGiftReveal.View> views, Action done)
+    {
+        ShowButtonsAfterGift();
+
+        int pending = views.Count;
+        if (pending == 0)
+        {
+            done?.Invoke();
+            return;
+        }
+
+        Action finish = () =>
+        {
+            if (--pending == 0) done?.Invoke();
+        };
+
+        int booster = 0;
+        foreach (WinGiftReveal.View v in views)
+        {
+            if (v.IsCoin) FlyCoins(v.Icon, v.Amount, giftCoinCount, 0f, giftCoinStep, true, null, finish);
+            else FlyBooster(v.Icon, 0.25f + booster++ * boosterFlyStagger, finish);
+        }
+    }
+
+    /// <summary>Icon booster tách khỏi màn nhận thưởng, bay vòng cung xuống nút Next, chạm thì nút nảy.</summary>
+    private void FlyBooster(RectTransform icon, float delay, Action onArrived)
+    {
+        Transform target = btnNext != null ? btnNext.transform : null;
+        Transform layer = itemParent != null ? itemParent : transform;
+        if (icon == null || target == null)
+        {
+            onArrived?.Invoke();
+            return;
+        }
+
+        icon.SetParent(layer, true);
+        icon.SetAsLastSibling();
+
+        Vector3 start = icon.localPosition;
+        Vector3 end = layer.InverseTransformPoint(target.position);
+        start.z = end.z = 0f;
+        Vector3 hook = Vector3.Lerp(start, end, 0.4f) + new Vector3(180f, 120f, 0f);
+
+        DOTween.Sequence().SetUpdate(true).SetLink(icon.gameObject)
+            .AppendInterval(delay)
+            .Append(icon.DOScale(icon.localScale * 1.15f, 0.12f).SetEase(Ease.OutQuad))
+            .Append(icon.DOLocalPath(new[] { start, hook, end }, boosterFlyDuration, PathType.CatmullRom).SetEase(Ease.InQuad))
+            .Join(icon.DOScale(icon.localScale * 0.55f, boosterFlyDuration).SetEase(Ease.InQuad))
+            .OnComplete(() =>
+            {
+                Destroy(icon.gameObject);
+                target.DOKill(true);
+                target.DOPunchScale(Vector3.one * 0.15f, 0.3f, 6, 0.6f).SetUpdate(true);
+                Sparkle(target);
+                PlaySound(soundBooster);
+                onArrived?.Invoke();
+            });
+    }
+
+    private static void RefreshBoosterBar()
+    {
+        BoosterBar bar = FindAnyObjectByType<BoosterBar>(FindObjectsInactive.Include);
+        if (bar != null) bar.LoadAmounts();
     }
 
     /// <summary>
     /// Coin (đã cộng vào UseProfile) bay từ <paramref name="from"/> lên icon coin trên cùng;
     /// mỗi đồng chạm → số trên thanh tăng dần + icon nảy + tiếng coin. <paramref name="onLeft"/> = số còn lại chưa bay tới.
+    /// <paramref name="oneByOne"/> = đồng chưa tới lượt thì ẩn (ra lần lượt, không bung cả cục).
     /// </summary>
-    private void FlyCoins(Transform from, int amount, int maxCount, Action<int> onLeft, Action onDone)
+    private void FlyCoins(Transform from, int amount, int maxCount, float radius, float step, bool oneByOne,
+        Action<int> onLeft, Action onDone)
     {
         CoinView bar = FindCoinBar();
         Transform target = bar != null ? bar.Icon : null;
@@ -452,8 +571,8 @@ public class WinBox : BaseBox
             WinCoinItem item = Instantiate(itemPrefab, parent);
             items.Add(item);
             item.SetSprite(spriteCoin);
-            item.SetSpawn(from, barSpawnRadius);
-            item.FlyTo(target, i * barDelayStep, done =>
+            item.SetSpawn(from, radius);
+            item.FlyTo(target, i * step, oneByOne, done =>
             {
                 arrived++;
                 items.Remove(done);

@@ -68,7 +68,7 @@ public partial class MapGameController
         return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
     }
 
-    /// <summary>Gọi khi dọn level: thoát chế độ chọn, trả camera, reset lượt booster.</summary>
+    /// <summary>Gọi khi dọn level: thoát chế độ chọn, trả camera, đọc lại lượt booster từ kho đã lưu.</summary>
     private void ResetBoosters()
     {
         _boosterBusy = false;
@@ -81,7 +81,7 @@ public partial class MapGameController
         if (_zoomed && Camera.main != null) { Camera.main.transform.position = _zoomPos0; Camera.main.orthographicSize = _zoomSize0; _zoomed = false; }
         if (_camHomeSet && Camera.main != null) { Camera.main.transform.DOKill(); Camera.main.transform.position = _camHome; }
         _camMove = null;
-        if (boosterBar != null) boosterBar.ResetAmounts();
+        if (boosterBar != null) boosterBar.LoadAmounts();
     }
 
     private bool TryUseBooster(BoosterType type, Action consume)

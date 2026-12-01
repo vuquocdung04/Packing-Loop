@@ -5,6 +5,12 @@ public static class UseProfile
     public static int Level { get => GamePrefs.Get(StringHelper.LEVEL, 1); set => GamePrefs.Set(StringHelper.LEVEL, value); }
     public static int Coin { get => GamePrefs.Get(StringHelper.COIN, 0); set => GamePrefs.Set(StringHelper.COIN, value); }
 
+    // --- BOOSTER (kho có lưu; người chơi mới = startAmount mỗi loại) ---
+    private const string BOOSTER_PREFIX = "BOOSTER_";
+    public static int GetBooster(BoosterType type, int startAmount = 3) => GamePrefs.Get(BOOSTER_PREFIX + type, startAmount);
+    public static void SetBooster(BoosterType type, int value) => GamePrefs.Set(BOOSTER_PREFIX + type, value < 0 ? 0 : value);
+    public static void AddBooster(BoosterType type, int amount, int startAmount = 3) => SetBooster(type, GetBooster(type, startAmount) + amount);
+
     // --- SETTINGS ---
     public static bool OnMusic { get => GamePrefs.Get(StringHelper.ONOFF_MUSIC, true); set => GamePrefs.Set(StringHelper.ONOFF_MUSIC, value); }
     public static bool OnSound { get => GamePrefs.Get(StringHelper.ONOFF_SOUND, true); set => GamePrefs.Set(StringHelper.ONOFF_SOUND, value); }

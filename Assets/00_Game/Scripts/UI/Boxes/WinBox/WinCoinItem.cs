@@ -47,10 +47,13 @@ public class WinCoinItem : MonoBehaviour
     }
 
     /// <summary>
-    /// Bay theo toáº¡ Ä‘á»™ local cá»§a parent (máº·t pháº³ng canvas) â€” canvas gameplay xoay 65Â° theo camera,
-    /// cá»™ng "hook" theo trá»¥c world sáº½ lÃ m coin bay chÃºi vÃ o/ra camera.
+    /// Bay theo toạ độ local của parent (mặt phẳng canvas) — canvas gameplay xoay 65° theo camera,
+    /// cộng "hook" theo trục world sẽ làm coin bay chúi vào/ra camera.
     /// </summary>
-    public void FlyTo(Transform target, float delay, Action<WinCoinItem> onArrived)
+    public void FlyTo(Transform target, float delay, Action<WinCoinItem> onArrived) => FlyTo(target, delay, false, onArrived);
+
+    /// <param name="hideUntilTurn">true = chưa tới lượt (delay) thì ẩn → coin ra lần lượt từng đồng, không đứng thành cục.</param>
+    public void FlyTo(Transform target, float delay, bool hideUntilTurn, Action<WinCoinItem> onArrived)
     {
         this.onArrived = onArrived;
         this.target = target;
@@ -70,7 +73,20 @@ public class WinCoinItem : MonoBehaviour
 
         sequence = DOTween.Sequence().SetTarget(this).SetUpdate(true);
 
-        if (delay > 0f) sequence.AppendInterval(delay);
+        if (delay > 0f)
+        {
+            if (hideUntilTurn)
+            {
+                Vector3 waitScale = transform.localScale;
+                transform.localScale = Vector3.zero;
+                sequence.AppendInterval(delay);
+                sequence.AppendCallback(() => transform.localScale = waitScale);
+            }
+            else
+            {
+                sequence.AppendInterval(delay);
+            }
+        }
 
         sequence.Append(transform.DOScale(Vector3.one, popDuration).SetEase(Ease.OutBack));
 

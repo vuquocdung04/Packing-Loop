@@ -275,6 +275,7 @@ public partial class MapGameController : MonoBehaviour
         _won = false;
         _lost = false;
         SetSpeedUp(false);
+        ShowGameUi(true, true);   // level mới: hiện lại UI gameplay (đã ẩn lúc chạy x2)
         ResetBoosters();
         if (_carRoot != null) Destroy(_carRoot.gameObject);
         RoadCar.Moving.Clear();
@@ -1330,6 +1331,14 @@ public partial class MapGameController : MonoBehaviour
         if (_speedUp == on && (on || Mathf.Approximately(Time.timeScale, 1f))) return;
         _speedUp = on;
         Time.timeScale = on ? lotEmptyTimeScale : 1f;
+        if (on) ShowGameUi(false);   // vào chế độ x2: ẩn BoosterBar + top bar gameplay (Level, coin)
+    }
+
+    /// <summary>Ẩn / hiện UI gameplay: BoosterBar + top bar (chữ Level, thanh coin). Thanh coin nổi trên popup không đụng.</summary>
+    private void ShowGameUi(bool shown, bool instant = false)
+    {
+        if (boosterBar != null) boosterBar.SetShown(shown);
+        if (topBar != null) topBar.SetShown(shown, instant);
     }
 
     private void OnDisable()

@@ -7,7 +7,8 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Thanh tiến độ tới mốc mở khoá tiếp theo trong WinBox (port DemoWinUnlock của DrinkPacking):
-/// pop → fill chạy từ before → after → chạm mốc thì khoá rung, vỡ, icon sáng + nhận coin thưởng.
+/// pop → fill chạy từ before → after → chạm mốc: rương quà nhỏ trong ô rung → bay ra màn nhận thưởng giữa
+/// màn hình (WinGiftReveal, qua WinBox) → nhận coin / booster → thanh rút về 0, rương mới bật vào ô.
 /// </summary>
 public class WinUnlock : MonoBehaviour
 {
@@ -17,9 +18,12 @@ public class WinUnlock : MonoBehaviour
         public Sprite icon;
         public int coin;
         public bool gift;
+        public List<WinUnlockData.BoosterReward> boosters = new();
+
+        public bool HasReward => coin > 0 || boosters.Count > 0;
     }
 
-    private const string GiftKey = "WinUnlockGift_";
+    public const string GiftKey = "WinUnlockGift_";
 
     [SerializeField] private WinUnlockData data;
 
@@ -49,7 +53,10 @@ public class WinUnlock : MonoBehaviour
     [SerializeField] private float popDuration = 0.3f;
     [SerializeField] private float fillDelay = 0.15f;
     [SerializeField] private float fillDuration = 0.6f;
-    [SerializeField] private float unlockHold = 0.5f;
+    [Tooltip("Nhận quà xong (coin / booster đã về đích) chờ bao lâu thì thanh rút về 0 sang mốc kế.")]
+    [SerializeField] private float rolloverAfterCoins = 0.3f;
+    [Tooltip("Dự phòng khi không có ai lo cho coin bay (WinBox): nhận quà xong chờ bao lâu thì sang mốc kế.")]
+    [SerializeField] private float rolloverDelay = 0.9f;
 
     [Header("Sound")]
     [SerializeField] private string soundUnlock = AudioKeys.SFX_REWARD_GIFTBOX;
@@ -64,17 +71,17 @@ public class WinUnlock : MonoBehaviour
     public bool IsShown => next != null;
     public bool IsReached => next != null && after >= total;
 
+    /// <summary>Lần này chạm mốc và có quà chưa nhận → sẽ mở màn nhận thưởng (WinBox chờ xong mới hiện nút).</summary>
+    public bool WillClaim => IsReached && next.HasReward && !GamePrefs.Get(GiftKey + next.level, false);
+
     public event Action<Transform> OnUnlockBurst;
 
     /// <summary>
-    /// Nhận coin quà của mốc (vị trí bay ra, số coin). Có người nghe (WinBox) → coin đã được LƯU,
-    /// người nghe lo cho coin bay lên thanh coin + cập nhật số. Không ai nghe → cộng + báo đổi coin ngay.
+    /// Nhận quà của mốc (rương nhỏ trong ô = điểm bay ra, phần thưởng ĐÃ LƯU, gọi khi nhận xong).
+    /// Có người nghe (WinBox) → mở màn nhận thưởng + cho coin / booster bay rồi gọi callback.
+    /// Không ai nghe → chỉ báo đổi coin.
     /// </summary>
-    public event Action<Transform, int> GiftClaimed;
-
-    [Header("Gift Fx")]
-    [Tooltip("Chữ \"+100\" nổi lên khi nhận quà: bay cao (px) / thời gian.")]
-    [SerializeField] private Vector2 floatText = new(150f, 0.9f);
+    public event Action<Transform, WinGift, Action> GiftClaimed;
 
     /// <param name="playedLevel">Level vừa thắng (1-based).</param>
     public void Setup(int playedLevel)
@@ -89,17 +96,7 @@ public class WinUnlock : MonoBehaviour
         before = Mathf.Clamp(playedLevel - prev, 0, total);
         after = Mathf.Clamp(playedLevel + 1 - prev, 0, total);
 
-        bool coinGift = next.gift && giftCoinIcon != null;
-        Sprite icon = coinGift ? giftCoinIcon : next.icon;
-
-        if (imgIcon != null)
-        {
-            imgIcon.sprite = icon;
-            imgIcon.enabled = icon != null;
-            imgIcon.color = iconLocked;
-            imgIcon.preserveAspect = true;
-            imgIcon.transform.localScale = Vector3.one;
-        }
+        ApplyMilestone();
 
         if (lockIcon != null)
         {
@@ -125,8 +122,30 @@ public class WinUnlock : MonoBehaviour
 
         if (unlockFlash != null) SetAlpha(unlockFlash, 0f);
 
+        SetProgress(before);
+        transform.localScale = Vector3.zero;
+    }
+
+    /// <summary>Icon / nhãn "+coin" / NEW UNLOCK / số quà theo mốc <see cref="next"/> (icon đang khoá = ẩn).</summary>
+    private void ApplyMilestone()
+    {
+        bool coinGift = next.gift && giftCoinIcon != null;
+        Sprite icon = coinGift ? giftCoinIcon : next.icon;
+
+        if (imgIcon != null)
+        {
+            imgIcon.DOKill();
+            imgIcon.transform.DOKill();
+            imgIcon.sprite = icon;
+            imgIcon.enabled = icon != null;
+            imgIcon.color = iconLocked;
+            imgIcon.preserveAspect = true;
+            imgIcon.transform.localScale = Vector3.one;
+        }
+
         if (reward != null)
         {
+            reward.DOKill();
             reward.gameObject.SetActive(next.coin > 0 && !coinGift);
             reward.localScale = Vector3.one;
         }
@@ -135,6 +154,7 @@ public class WinUnlock : MonoBehaviour
 
         if (newBadge != null)
         {
+            newBadge.transform.DOKill();
             newBadge.SetActive(!next.gift);
             newBadge.transform.localScale = Vector3.one;
             newBadge.transform.localRotation = Quaternion.identity;
@@ -146,9 +166,6 @@ public class WinUnlock : MonoBehaviour
             txtGiftCoin.text = next.coin.ToString();
             txtGiftCoin.transform.localScale = Vector3.one;
         }
-
-        SetProgress(before);
-        transform.localScale = Vector3.zero;
     }
 
     private Milestone FindNext(int playedLevel, out int prev)
@@ -166,7 +183,9 @@ public class WinUnlock : MonoBehaviour
         int level = last + k * step;
         prev = level - step;
 
-        return new Milestone { level = level, coin = data.giftCoin, gift = true };
+        var gift = new Milestone { level = level, coin = data.giftCoin, gift = true };
+        if (data.giftBoosters != null) gift.boosters.AddRange(data.giftBoosters);
+        return gift;
     }
 
     private List<Milestone> BuildMilestones()
@@ -177,7 +196,9 @@ public class WinUnlock : MonoBehaviour
         {
             if (e == null || e.level <= 1) continue;
             if (list.Exists(m => m.level == e.level)) continue;
-            list.Add(new Milestone { level = e.level, icon = e.icon, coin = e.coin });
+            var m = new Milestone { level = e.level, icon = e.icon, coin = e.coin };
+            if (e.boosters != null) m.boosters.AddRange(e.boosters);
+            list.Add(m);
         }
 
         list.Sort((a, b) => a.level.CompareTo(b.level));
@@ -194,9 +215,71 @@ public class WinUnlock : MonoBehaviour
         seq.Append(DOVirtual.Float(before, after, fillDuration, SetProgress).SetEase(Ease.OutCubic));
         if (fillSweep != null && fill != null && after > before) seq.Join(BuildSweep());
         seq.AppendCallback(() => SetCount(after));
-        if (IsReached) AppendUnlock(seq);
+        if (IsReached)
+        {
+            AppendFull(seq);     // 1. đầy thanh
+            AppendUnlock(seq);   // 2. mở khoá → 3. khoe quà (dừng) → 4. thu về (Collect) → 5. sang mốc mới
+        }
 
         return seq;
+    }
+
+    /// <summary>Thanh vừa đầy: cả thanh + chữ "5/5" nảy lên như vừa nạp đầy.</summary>
+    private void AppendFull(Sequence seq)
+    {
+        Transform bar = fill != null && fill.parent != null ? fill.parent.parent : null;
+        if (bar != null) seq.Append(bar.DOPunchScale(new Vector3(0.06f, 0.22f, 0f), 0.35f, 6, 0.6f));
+        if (txtCount != null) seq.Join(txtCount.transform.DOPunchScale(Vector3.one * 0.3f, 0.35f, 6, 0.6f));
+    }
+
+    /// <summary>
+    /// Đã nhận quà → sang mốc kế: coin trong ô thu nhỏ biến mất, tia sáng tắt, thanh rút về 0,
+    /// chữ "0/N", ổ khoá mới bật vào ô rồi lắc như cũ.
+    /// </summary>
+    private void PlayRollover(float delay)
+    {
+        if (next == null) return;
+
+        Milestone upcoming = FindNext(next.level, out int prev);
+        if (upcoming == null) return;
+
+        int nextTotal = Mathf.Max(1, upcoming.level - Mathf.Max(1, prev));
+        Sequence s = DOTween.Sequence().SetUpdate(true).SetLink(gameObject);
+        s.AppendInterval(delay);
+
+        if (imgIcon != null) s.Append(imgIcon.transform.DOScale(0f, 0.25f).SetEase(Ease.InBack));
+        if (unlockShine != null) s.Join(unlockShine.DOScale(0f, 0.3f).SetEase(Ease.InQuad));
+        if (newBadge != null && newBadge.activeSelf) s.Join(newBadge.transform.DOScale(0f, 0.25f).SetEase(Ease.InBack));
+        if (reward != null && reward.gameObject.activeSelf) s.Join(reward.DOScale(0f, 0.25f).SetEase(Ease.InBack));
+
+        // Thanh rút về 0 (chỉ fill, chữ giữ "N/N" tới khi đổi mốc)
+        s.Append(DOVirtual.Float(1f, 0f, 0.4f, r => SetFill(r)).SetEase(Ease.InOutCubic));
+
+        s.AppendCallback(() =>
+        {
+            next = upcoming;
+            total = nextTotal;
+            before = after = 0;
+            ApplyMilestone();
+            if (newBadge != null && newBadge.activeSelf) newBadge.transform.localScale = Vector3.zero;
+            if (reward != null && reward.gameObject.activeSelf) reward.localScale = Vector3.zero;
+            SetProgress(0f);
+            if (txtCount != null) txtCount.transform.DOPunchScale(Vector3.one * 0.25f, 0.3f, 6, 0.6f).SetUpdate(true);
+
+            if (lockIcon == null) return;
+            lockIcon.DOKill();
+            lockIcon.localRotation = Quaternion.identity;
+            lockIcon.localScale = Vector3.zero;
+            lockIcon.gameObject.SetActive(true);
+        });
+
+        if (lockIcon != null) s.Append(lockIcon.DOScale(lockScale, 0.35f).SetEase(Ease.OutBack, 2.5f));
+        if (newBadge != null) s.Join(newBadge.transform.DOScale(1f, 0.35f).SetEase(Ease.OutBack, 2f));
+        if (reward != null) s.Join(reward.DOScale(1f, 0.35f).SetEase(Ease.OutBack, 2f));
+        s.AppendCallback(() =>
+        {
+            if (lockWiggle != null) lockWiggle.enabled = true;
+        });
     }
 
     private Tween BuildSweep()
@@ -214,107 +297,71 @@ public class WinUnlock : MonoBehaviour
             .OnComplete(() => fillSweep.gameObject.SetActive(false));
     }
 
+    /// <summary>
+    /// 2. Rương quà nhỏ trong ô rung mạnh dần lấy đà → ô chớp sáng, rương nhỏ biến khỏi ô đúng lúc rương to
+    /// bay ra màn nhận thưởng giữa màn hình (WinBox / WinGiftReveal).
+    /// </summary>
     private void AppendUnlock(Sequence seq)
     {
         if (lockWiggle != null) seq.AppendCallback(() => lockWiggle.enabled = false);
 
         if (lockIcon != null)
         {
-            seq.Append(lockIcon.DOShakeRotation(0.4f, new Vector3(0f, 0f, 25f), 12, 0f));
-            seq.AppendCallback(() => PlaySound(soundUnlock));
-            seq.Append(lockIcon.DOScale(lockIcon.localScale * 1.3f, 0.12f).SetEase(Ease.OutQuad));
-            seq.Append(lockIcon.DOScale(0f, 0.2f).SetEase(Ease.InBack));
-        }
-        else
-        {
-            seq.AppendCallback(() => PlaySound(soundUnlock));
+            for (int i = 0; i < 3; i++)
+                seq.Append(lockIcon.DOPunchRotation(new Vector3(0f, 0f, 10f + i * 6f), 0.2f, 10, 0.5f));
+            seq.Append(lockIcon.DOScale(lockIcon.localScale * 1.25f, 0.12f).SetEase(Ease.OutQuad));
         }
 
-        Transform burstAt = imgIcon != null ? imgIcon.transform : transform;
-        float burst = seq.Duration(false);
-
-        seq.InsertCallback(burst, () =>
-        {
-            Claim();
-            OnUnlockBurst?.Invoke(burstAt);
-        });
-
-        if (unlockShine != null)
-        {
-            seq.Insert(burst, unlockShine.DOScale(1f, 0.35f).SetEase(Ease.OutBack));
-            seq.Insert(burst, unlockShine.DOLocalRotate(new Vector3(0f, 0f, 90f), unlockHold + 0.35f, RotateMode.LocalAxisAdd));
-        }
+        seq.AppendCallback(() => PlaySound(soundUnlock));
 
         if (unlockFlash != null)
         {
-            seq.Insert(burst, unlockFlash.DOFade(1f, 0.06f));
-            seq.Insert(burst + 0.06f, unlockFlash.DOFade(0f, 0.35f));
+            float at = seq.Duration(false);
+            seq.Insert(at, unlockFlash.DOFade(1f, 0.06f));
+            seq.Insert(at + 0.06f, unlockFlash.DOFade(0f, 0.35f));
         }
 
-        if (newBadge != null && newBadge.activeSelf)
-            seq.Insert(burst + 0.15f, newBadge.transform.DOPunchScale(Vector3.one * 0.3f, 0.45f, 7, 0.5f));
-
-        if (imgIcon != null)
-        {
-            seq.Insert(burst, imgIcon.DOColor(Color.white, 0.3f));
-            seq.Insert(burst, imgIcon.transform.DOPunchScale(Vector3.one * 0.22f, 0.45f, 7, 0.5f));
-        }
-
-        if (reward != null && reward.gameObject.activeSelf)
-            seq.Insert(burst + 0.1f, reward.DOPunchScale(Vector3.one * 0.35f, 0.45f, 7, 0.5f));
-
-        if (txtGiftCoin != null && txtGiftCoin.gameObject.activeSelf)
-            seq.Insert(burst + 0.1f, txtGiftCoin.transform.DOPunchScale(Vector3.one * 0.35f, 0.45f, 7, 0.5f));
-
-        seq.AppendInterval(unlockHold);
+        seq.AppendCallback(Collect);
     }
 
-    /// <summary>Coin thưởng của mốc — chỉ nhận 1 lần mỗi mốc.</summary>
-    private void Claim()
+    /// <summary>
+    /// Nhận quà: lưu coin + booster, rương nhỏ rời ô → WinBox mở màn nhận thưởng.
+    /// Nhận xong (coin / booster bay về đích) → sang mốc mới (thanh rút về 0, rương mới).
+    /// </summary>
+    private void Collect()
     {
-        if (next == null || next.coin <= 0) return;
+        Transform from = lockIcon != null ? lockIcon : transform;
+        bool shown = Claim(from, () => PlayRollover(rolloverAfterCoins));
+        if (lockIcon != null) lockIcon.localScale = Vector3.zero;   // rương to đã thay chỗ rương nhỏ
+        if (!shown) PlayRollover(rolloverDelay);
+    }
+
+    /// <summary>Quà của mốc — chỉ nhận 1 lần mỗi mốc. true = WinBox đang diễn nhận thưởng (sẽ gọi <paramref name="onDone"/>).</summary>
+    private bool Claim(Transform from, Action onDone)
+    {
+        if (next == null || !next.HasReward) return false;
 
         string key = GiftKey + next.level;
-        if (GamePrefs.Get(key, false)) return;
+        if (GamePrefs.Get(key, false)) return false;
 
         GamePrefs.Set(key, true);
-        Transform from = imgIcon != null ? imgIcon.transform : transform;
-        FloatText("+" + next.coin, from);
+
+        var gift = new WinGift { coin = Mathf.Max(0, next.coin) };
+        gift.boosters.AddRange(next.boosters);
+
+        // Lưu ngay (an toàn nếu thoát giữa chừng); số trên thanh coin tăng khi coin bay tới.
+        if (gift.coin > 0) UseProfile.Coin += gift.coin;
+        foreach (WinUnlockData.BoosterReward b in gift.boosters)
+            if (b != null && b.amount > 0) UseProfile.AddBooster(b.type, b.amount);
 
         if (GiftClaimed == null)
         {
-            WinBox.GrantCoin(next.coin);
-            return;
+            if (EventDispatcher.EventDispatcher.HasInstance()) EventDispatcher.EventDispatcher.Instance.PostEvent(EventID.CHANGE_COIN);
+            return false;
         }
 
-        UseProfile.Coin += next.coin;   // lưu ngay; số trên thanh coin tăng dần khi coin bay tới
-        GiftClaimed(from, next.coin);
-    }
-
-    /// <summary>Chữ "+100" nổi lên từ ô quà rồi mờ dần (nhân bản chữ coin sẵn có để cùng font / viền).</summary>
-    private void FloatText(string text, Transform from)
-    {
-        TMP_Text source = txtGiftCoin != null ? txtGiftCoin : txtReward;
-        if (source == null || from == null) return;
-
-        TMP_Text t = Instantiate(source, transform);
-        t.gameObject.SetActive(true);
-        t.text = text;
-        t.raycastTarget = false;
-        t.transform.position = from.position;
-        t.transform.localScale = Vector3.one * 0.6f;
-        t.transform.localRotation = Quaternion.identity;
-
-        var rt = (RectTransform)t.transform;
-        Color c = t.color;
-        Vector2 start = rt.anchoredPosition;
-
-        DOTween.Sequence().SetUpdate(true).SetLink(t.gameObject)
-            .Append(rt.DOScale(1.25f, 0.18f).SetEase(Ease.OutBack, 2.5f))
-            .Join(rt.DOAnchorPos(start + new Vector2(0f, floatText.x), floatText.y).SetEase(Ease.OutCubic))
-            .Insert(0.18f, rt.DOScale(1f, 0.2f))
-            .Insert(floatText.y * 0.55f, DOVirtual.Float(1f, 0f, floatText.y * 0.45f, a => t.color = new Color(c.r, c.g, c.b, a)))
-            .OnComplete(() => Destroy(t.gameObject));
+        GiftClaimed(from, gift, onDone);
+        return true;
     }
 
     /// <summary>
@@ -324,11 +371,16 @@ public class WinUnlock : MonoBehaviour
     private void SetProgress(float value)
     {
         SetCount(Mathf.RoundToInt(value));
+        SetFill(Mathf.Clamp01(value / total));
+    }
+
+    private void SetFill(float ratio)
+    {
         if (fill == null) return;
 
         var track = fill.parent as RectTransform;
         float width = track != null ? track.rect.width : 0f;
-        float ratio = Mathf.Clamp01(value / total);
+        ratio = Mathf.Clamp01(ratio);
         float shown = ratio <= 0f ? 0f : Mathf.Lerp(Mathf.Min(minFillWidth, width), width, ratio);
 
         fill.gameObject.SetActive(ratio > 0f);
