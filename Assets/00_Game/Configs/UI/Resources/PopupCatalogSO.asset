@@ -13,13 +13,6 @@ MonoBehaviour:
   m_Name: PopupCatalogSO
   m_EditorClassIdentifier: Assembly-CSharp::PopupCatalogSO
   popups:
-  - typeName: CheatBox
-    preload: 0
-    animDuration: 0.15
-    backdropAlpha: 0.95
-    closeOnBackdropClick: 0
-    peekOnBackdropHold: 0
-    peekFadeDuration: 0.15
   - typeName: LoseBox
     preload: 0
     animDuration: 0.15
@@ -58,7 +51,7 @@ MonoBehaviour:
   - typeName: WinBox
     preload: 0
     animDuration: 0.15
-    backdropAlpha: 0.5
+    backdropAlpha: 0.9
     closeOnBackdropClick: 0
     peekOnBackdropHold: 0
     peekFadeDuration: 0.15

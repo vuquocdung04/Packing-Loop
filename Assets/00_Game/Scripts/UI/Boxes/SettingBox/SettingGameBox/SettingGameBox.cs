@@ -22,7 +22,7 @@ public class SettingGameBox : SettingBaseBox
             btnHome.onClick.AddListener(() => ShowQuit(QuitAction.Leave));
 
         if (btnCheat != null)
-            btnCheat.onClick.AddListener(() => PopupManager.Show<CheatBox>().Forget());
+            btnCheat.onClick.AddListener(GameTool.Click);   // vùng bấm ẩn: 10 lần + mật khẩu → GameTool
 
         if (btnLanguage != null)
             btnLanguage.onClick.AddListener(NextLanguage);

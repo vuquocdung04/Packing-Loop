@@ -37,6 +37,10 @@ public partial class MapGameController : MonoBehaviour
     [BoxGroup("Biển sức chứa road"), LabelText("Nhấp nháy khi đầy (lần/giây)"), SerializeField] private float fullBlinkRate = 2.2f;
 
     [BoxGroup("UI"), LabelText("Top bar (Level N)"), SerializeField] private GameTopBar topBar;
+    [BoxGroup("Thắng"), LabelText("Coin thắng (mặc định)"), Tooltip("Dùng khi JSON level không ghi \"coin\"."), SerializeField, Min(0)]
+    private int winCoin = 40;
+    [BoxGroup("Thắng"), LabelText("Chờ trước khi hiện WinBox (s)"), Tooltip("Thời gian thật, sau khi cột cuối biến mất."), SerializeField, Min(0f)]
+    private float winDelay = 0.6f;
     [BoxGroup("Level"), LabelText("Tốc độ khi khu dưới hết xe"), Tooltip("Time.timeScale khi lot không còn xe nào để tap (xe trên road chạy nốt cho nhanh)."), SerializeField, Min(1f)]
     private float lotEmptyTimeScale = 2f;
     [BoxGroup("Khu dưới"), SerializeField] private ColumnAreaBuilder lot;
@@ -256,9 +260,20 @@ public partial class MapGameController : MonoBehaviour
         UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
     }
 
+    /// <summary>Sang level kế (vòng lại level đầu khi hết danh sách): load lại scene qua màn chuyển.</summary>
+    public static void LoadNextLevel()
+    {
+        var mg = FindAnyObjectByType<MapGameController>();
+        if (mg != null && mg._level >= 0 && mg.levels.Count > 0) s_restartLevel = (mg._level + 1) % mg.levels.Count;
+        if (SceneTransitionManager.Instance != null && SceneTransitionManager.Instance.ReloadScene()) return;
+        UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+    }
+
     private void ClearLevel()
     {
         StopAllCoroutines();
+        _won = false;
+        _lost = false;
         SetSpeedUp(false);
         ResetBoosters();
         if (_carRoot != null) Destroy(_carRoot.gameObject);
@@ -293,6 +308,7 @@ public partial class MapGameController : MonoBehaviour
 
         LevelData data = JsonUtility.FromJson<LevelData>(levels[index].text);
         _roadCapacity = Mathf.Max(0, data.roadCapacity);
+        _levelCoin = data.coin > 0 ? data.coin : winCoin;
         _road = null;
         foreach (RoadMapBuilder b in FindObjectsByType<RoadMapBuilder>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             if (b.Map != null && b.Map.name == data.road) _road = b;
@@ -1319,6 +1335,51 @@ public partial class MapGameController : MonoBehaviour
     private void OnDisable()
     {
         if (_speedUp) { _speedUp = false; Time.timeScale = 1f; }
+        UnregisterGameTool();
+    }
+
+    // ================= THẮNG =================
+
+    private bool _won;
+    private int _levelCoin;
+
+    [BoxGroup("Thắng"), Button("Test: thắng ngay", ButtonSizes.Medium), EnableIf(nameof(IsPlaying))]
+    [GUIColor(0.6f, 1f, 0.6f), PropertyTooltip("Hiện WinBox luôn (không cần clear hết xe). Chỉ dùng trong Play mode.")]
+    private void TestWin() => Win();
+
+    /// <summary>Hết xe (road + lot, chìa/ổ khoá không tính), không xe nào đang chạy/vào cột/đang nổ → thắng.</summary>
+    private void UpdateWin()
+    {
+        if (Ended || _road == null || !LevelCleared()) return;
+        _won = true;
+        StartCoroutine(WinRoutine());
+    }
+
+    private bool LevelCleared()
+    {
+        if (_onRoad.Count > 0 || _picking || _boosterBusy) return false;
+        return ColumnsEmpty(_cols) && ColumnsEmpty(_lotCols);
+    }
+
+    private static bool ColumnsEmpty(List<Column> cols)
+    {
+        foreach (Column col in cols)
+        {
+            if (col.Clearing || col.Incoming.Count > 0) return false;
+            for (int i = 0; i < col.Cars.Count; i++)
+                if (col.Cars[i] != null && (i >= col.Colors.Count || !IsItem(col.Colors[i]))) return false;
+        }
+        return true;
+    }
+
+    private IEnumerator WinRoutine()
+    {
+        SetSpeedUp(false);
+        yield return new WaitForSecondsRealtime(winDelay);
+
+        int played = _level + 1;
+        UseProfile.Level = Mathf.Max(UseProfile.Level, played + 1);
+        PopupManager.Show<WinBox>(box => box.Setup(_levelCoin, played, LoadNextLevel)).Forget();
     }
 
     private void Update()
@@ -1326,6 +1387,8 @@ public partial class MapGameController : MonoBehaviour
         UpdateLotHeads();
         UpdateRoadSign();
         UpdateSpeedUp();
+        UpdateWin();
+        if (Ended) return;   // đã thắng / thua: khoá tap + phím đổi level trong lúc hiện WinBox / LoseBox
         Keyboard kb = Keyboard.current;
         if (kb != null)
             for (int i = 0; i < Mathf.Min(9, levels.Count); i++)

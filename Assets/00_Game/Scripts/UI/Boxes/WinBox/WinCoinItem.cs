@@ -1,9 +1,9 @@
-using System;
+﻿using System;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 
-public class WinDrinkItem : MonoBehaviour
+public class WinCoinItem : MonoBehaviour
 {
     [SerializeField] private Image image;
 
@@ -18,12 +18,9 @@ public class WinDrinkItem : MonoBehaviour
     [SerializeField] private float hookRatio = 0.45f;
     [SerializeField] private Ease flyEase = Ease.InQuad;
 
-    private Canvas canvas;
     private Sequence sequence;
-    private Action<WinDrinkItem> onArrived;
+    private Action<WinCoinItem> onArrived;
     private Transform target;
-
-    private float CanvasScale => canvas != null ? canvas.transform.localScale.x : 1f;
 
     public Transform Target => target;
 
@@ -37,8 +34,6 @@ public class WinDrinkItem : MonoBehaviour
 
     public void SetSpawn(Transform start, float radius)
     {
-        CacheCanvas();
-
         Vector2 offset = UnityEngine.Random.insideUnitCircle * radius;
         transform.localScale = Vector3.one * startScale;
 
@@ -48,15 +43,18 @@ public class WinDrinkItem : MonoBehaviour
             return;
         }
 
-        transform.position = start.position + (Vector3)(offset * CanvasScale);
+        transform.localPosition = LocalOf(start.position) + (Vector3)offset;
     }
 
-    public void FlyTo(Transform target, float delay, Action<WinDrinkItem> onArrived)
+    /// <summary>
+    /// Bay theo toáº¡ Ä‘á»™ local cá»§a parent (máº·t pháº³ng canvas) â€” canvas gameplay xoay 65Â° theo camera,
+    /// cá»™ng "hook" theo trá»¥c world sáº½ lÃ m coin bay chÃºi vÃ o/ra camera.
+    /// </summary>
+    public void FlyTo(Transform target, float delay, Action<WinCoinItem> onArrived)
     {
         this.onArrived = onArrived;
         this.target = target;
 
-        CacheCanvas();
         Kill();
 
         if (target == null)
@@ -65,9 +63,9 @@ public class WinDrinkItem : MonoBehaviour
             return;
         }
 
-        Vector3 start = transform.position;
-        Vector3 end = target.position;
-        Vector3 hook = Vector3.Lerp(start, end, hookRatio) + (Vector3)(hookOffset * CanvasScale);
+        Vector3 start = transform.localPosition;
+        Vector3 end = LocalOf(target.position);
+        Vector3 hook = Vector3.Lerp(start, end, hookRatio) + (Vector3)hookOffset;
         Vector3[] path = { start, hook, end };
 
         sequence = DOTween.Sequence().SetTarget(this).SetUpdate(true);
@@ -78,7 +76,7 @@ public class WinDrinkItem : MonoBehaviour
 
         if (holdDuration > 0f) sequence.AppendInterval(holdDuration);
 
-        sequence.Append(transform.DOPath(path, flyDuration, PathType.CatmullRom).SetEase(flyEase));
+        sequence.Append(transform.DOLocalPath(path, flyDuration, PathType.CatmullRom).SetEase(flyEase));
         sequence.OnComplete(Arrived);
     }
 
@@ -88,14 +86,17 @@ public class WinDrinkItem : MonoBehaviour
         Kill();
     }
 
-    private void CacheCanvas()
+    private Vector3 LocalOf(Vector3 world)
     {
-        if (canvas == null) canvas = GetComponentInParent<Canvas>();
+        Transform parent = transform.parent;
+        Vector3 local = parent != null ? parent.InverseTransformPoint(world) : world;
+        local.z = 0f;
+        return local;
     }
 
     private void Arrived()
     {
-        Action<WinDrinkItem> callback = onArrived;
+        Action<WinCoinItem> callback = onArrived;
         onArrived = null;
         callback?.Invoke(this);
     }

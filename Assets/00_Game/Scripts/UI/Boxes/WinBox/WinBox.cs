@@ -5,89 +5,120 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// Popup thắng (flow DemoWin của DrinkPacking):
+/// rương rơi → rung → bật nắp (tia sáng, title, confetti) → đếm coin → thanh mở khoá → thanh x-hệ số + nút.
+/// Continue = nhận coin gốc; nút x-hệ số = nhận coin × hệ số mũi tên đang chỉ (không quảng cáo).
+/// Nhận xong coin bay từ miệng rương lên thanh coin trên cùng rồi mới gọi next.
+/// Độ tối nền chỉnh ở Modules/Popup Catalog (backdropAlpha).
+/// </summary>
 public class WinBox : BaseBox
 {
-    [Serializable]
-    private class Row
-    {
-        public GameObject root;
-        public Image icon;
-        public TMP_Text label;
-        public TMP_Text value;
-        public Transform coinIcon;
-    }
-
-    [SerializeField] private GameObject holder;
     public Button btnNext;
-
-    [Header("Rows")]
-    [SerializeField] private Row rowSales;
 
     [Header("Total")]
     [SerializeField] private RectTransform totalRoot;
     [SerializeField] private TMP_Text textTotal;
+    [Tooltip("Miệng rương — coin bay lên top bar từ đây.")]
     [SerializeField] private Transform totalCoin;
-
-    [Header("Receipt")]
-    [SerializeField] private TMP_Text txtDate;
-    [SerializeField] private TMP_Text txtDay;
-
-    [Header("Celebration")]
-    [SerializeField] private WinCelebration celebration;
-    [SerializeField] private float holderDelay;
-    [SerializeField] private RectTransform ribbon;
-    [SerializeField] private Transform title;
     [SerializeField] private float totalRiseDuration = 0.5f;
 
+    [Header("Title")]
+    [SerializeField] private TMP_Text txtDay;
+    [SerializeField] private RectTransform ribbon;
+    [SerializeField] private Transform title;
+
+    [Header("Chest")]
+    [SerializeField] private WinChest chest;
+    [SerializeField] private WinCelebration celebration;
+
     [Header("Juice")]
-    [SerializeField] private RectTransform panel;
     [SerializeField] private RectTransform[] shines;
     [SerializeField] private Transform[] decorStars;
     [SerializeField] private RectTransform buttonsRoot;
     [SerializeField] private UIConfettiBurst confetti;
     [SerializeField] private UIBurstEffect sparkle;
-    [SerializeField] private RectTransform stamp;
-    [SerializeField] private float panelDrop = 280f;
-    [SerializeField] private float rowPopDuration = 0.22f;
-    [SerializeField] private float countDuration = 0.45f;
     [SerializeField] private float hitPunch = 0.15f;
-    [SerializeField] private float stampAngle = -10f;
     [SerializeField] private int totalConfetti = 22;
     [SerializeField] private float buttonBreath = 1.04f;
 
-    [Header("Coin Fly")]
-    [SerializeField] private WinDrinkItem itemPrefab;
+    [Header("Unlock")]
+    [SerializeField] private WinUnlock unlock;
+
+    [Header("Multiplier")]
+    [SerializeField] private WinMultiplier multiplier;
+    [SerializeField] private Button btnMulti;
+    [SerializeField] private TMP_Text txtMulti;
+    [SerializeField] private float multiCountDuration = 0.6f;
+    [SerializeField] private float multiNextDelay = 0.5f;
+
+    [Header("Coin → Top Bar")]
+    [SerializeField] private WinCoinItem itemPrefab;
     [SerializeField] private Transform itemParent;
     [SerializeField] private Sprite spriteCoin;
-    [SerializeField] private int rowCoinCount = 5;
-    [SerializeField] private float rowSpawnRadius = 30f;
-    [SerializeField] private float itemDelayStep = 0.05f;
-    [SerializeField] private float rowNextDelay = 0.3f;
+    [Tooltip("Số coin bay lên thanh coin trên cùng (tối đa).")]
+    [SerializeField] private int barCoinCount = 10;
+    [SerializeField] private float barSpawnRadius = 40f;
+    [SerializeField] private float barDelayStep = 0.06f;
+    [Tooltip("Chờ sau khi coin cuối chạm thanh rồi mới sang level.")]
+    [SerializeField] private float barNextDelay = 0.4f;
+    [Tooltip("Số coin bay lên top bar khi nhận quà mốc mở khoá (tối đa).")]
+    [SerializeField] private int giftCoinCount = 8;
 
     [Header("Sound")]
     [SerializeField] private string soundReveal = AudioKeys.SFX_WIN;
-    [SerializeField] private string soundConfetti = AudioKeys.SFX_REWARD_GIFTBOX;
+    [SerializeField] private string soundConfetti;
     [SerializeField] private string soundTick = AudioKeys.COINS;
     [SerializeField] private string soundTotal = AudioKeys.COINS;
-    [SerializeField] private string soundStamp;
 
-    private readonly List<WinDrinkItem> items = new();
+    private readonly List<WinCoinItem> items = new();
     private readonly List<Tween> loops = new();
     private Sequence sequence;
-    private Vector2 panelBase;
     private bool cached;
-    private CanvasGroup stampGroup;
     private int runningTotal;
-    private float pendingFlight;
     private int coin;
     private int level = -1;
     private float lastTick;
     private Vector3 ribbonScale = Vector3.one;
+    private bool granted;
+    private Action onNext;
 
-    public void Setup(int rewardCoin, int playedLevel = -1)
+    /// <param name="rewardCoin">Coin thắng level (chưa nhân).</param>
+    /// <param name="playedLevel">Level vừa thắng (1-based).</param>
+    /// <param name="next">Gọi sau khi nhận coin và coin đã bay lên top bar. Null = đóng popup.</param>
+    public void Setup(int rewardCoin, int playedLevel = -1, Action next = null)
     {
         coin = Mathf.Max(0, rewardCoin);
         level = playedLevel;
+        onNext = next;
+    }
+
+    /// <summary>Cộng coin ngay (qua RewardManager nếu có → CoinView tự đếm). Dùng cho quà mốc mở khoá.</summary>
+    public static void GrantCoin(int amount)
+    {
+        if (amount <= 0) return;
+
+        RewardManager reward = GameManager.Instance != null ? GameManager.Instance.rewardManager : null;
+        if (reward != null && reward.IsBound(RewardKeys.Coin))
+        {
+            reward.Grant(RewardKeys.Coin, amount);
+            return;
+        }
+
+        UseProfile.Coin += amount;
+        PostCoinChanged();
+    }
+
+    protected override void Init()
+    {
+        if (btnNext != null) btnNext.onClick.AddListener(OnNext);
+        if (btnMulti != null) btnMulti.onClick.AddListener(OnMulti);
+        if (multiplier != null) multiplier.Changed += ShowMulti;
+        if (unlock != null)
+        {
+            unlock.OnUnlockBurst += OnUnlockBurst;
+            unlock.GiftClaimed += OnGiftClaimed;
+        }
     }
 
     protected override void InitState() => Play();
@@ -98,6 +129,8 @@ public class WinBox : BaseBox
         base.OnDestroy();
     }
 
+    // ========== FLOW ==========
+
     private void Play()
     {
         Cache();
@@ -106,20 +139,18 @@ public class WinBox : BaseBox
 
         sequence = DOTween.Sequence().SetTarget(this).SetUpdate(true).SetLink(gameObject);
 
-        float holderAt = holderDelay;
-        if (celebration != null)
+        float openAt = 0f;
+        if (chest != null)
         {
-            if (holder != null) holder.SetActive(false);
-            celebration.ResetState();
-            sequence.Insert(0f, celebration.CreateIntro());
-            holderAt = Mathf.Max(holderDelay, celebration.RevealAt);
+            chest.ResetState();
+            sequence.Insert(0f, chest.CreateIntro());
+            openAt = chest.OpenAt;
         }
 
-        sequence.InsertCallback(holderAt, ShowHolder);
-        sequence.Insert(holderAt, CreateIntro());
-        AppendRow(rowSales, coin);
+        sequence.InsertCallback(openAt, Reveal);
+        sequence.Insert(openAt, CreateReveal());
         AppendTotal();
-        AppendStamp();
+        if (unlock != null && unlock.IsShown) sequence.Append(unlock.Build());
         sequence.AppendCallback(ShowButtons);
     }
 
@@ -127,23 +158,13 @@ public class WinBox : BaseBox
     {
         if (cached) return;
         cached = true;
-
-        if (panel != null) panelBase = panel.anchoredPosition;
         if (ribbon != null) ribbonScale = ribbon.localScale;
-
-        if (stamp != null)
-        {
-            stampGroup = stamp.GetComponent<CanvasGroup>();
-            if (stampGroup == null) stampGroup = stamp.gameObject.AddComponent<CanvasGroup>();
-        }
     }
 
     private void ResetState()
     {
-        if (holder != null) holder.SetActive(celebration == null);
-        if (txtDate != null) txtDate.text = DateTime.Now.ToString("dd/MM/yyyy  HH:mm");
         if (txtDay != null) txtDay.text = LocalizationManager.Get(LocalizationKeys.UI_LEVEL, level > 0 ? level : UseProfile.Level);
-        ResetRow(rowSales);
+        if (celebration != null) celebration.ResetState();
 
         if (ribbon != null)
         {
@@ -153,14 +174,6 @@ public class WinBox : BaseBox
 
         if (textTotal != null) textTotal.text = "0";
         runningTotal = 0;
-        pendingFlight = 0f;
-
-        if (panel != null)
-        {
-            panel.DOKill();
-            panel.anchoredPosition = panelBase + new Vector2(0f, panelDrop);
-            panel.localScale = Vector3.one * 0.8f;
-        }
 
         if (shines != null)
         {
@@ -182,35 +195,27 @@ public class WinBox : BaseBox
         SetScale(totalRoot, Vector3.zero);
         SetScale(buttonsRoot, Vector3.zero);
 
-        if (stamp != null)
-        {
-            stamp.DOKill();
-            stamp.localScale = Vector3.one;
-            stamp.localRotation = Quaternion.Euler(0f, 0f, stampAngle);
-        }
-
-        if (stampGroup != null) stampGroup.alpha = 0f;
         if (btnNext != null) btnNext.interactable = false;
         if (confetti != null) confetti.Clear();
+
+        granted = false;
+        if (unlock != null) unlock.Setup(level > 0 ? level : UseProfile.Level);
+        if (btnMulti != null) btnMulti.interactable = false;
+        if (multiplier != null) multiplier.Kill();
+        SetScale(multiplier != null ? multiplier.transform : null, Vector3.zero);
+        ShowMulti(multiplier != null ? multiplier.Value : 2);
     }
 
-    private static void ResetRow(Row row)
+    /// <summary>Lúc rương bật nắp: âm thắng + tia sáng xoay, pháo hoa, lấp lánh.</summary>
+    private void Reveal()
     {
-        if (row == null) return;
-        if (row.value != null) row.value.text = "0";
-        SetScale(row.root != null ? row.root.transform : null, Vector3.zero);
+        PlaySound(soundReveal);
+        if (celebration != null) celebration.Reveal();
     }
 
-    private Sequence CreateIntro()
+    private Sequence CreateReveal()
     {
         Sequence intro = DOTween.Sequence();
-
-        if (panel != null)
-        {
-            intro.Insert(0f, panel.DOAnchorPos(panelBase, 0.45f).SetEase(Ease.OutBack, 1.3f));
-            intro.Insert(0f, panel.DOScale(1f, 0.45f).SetEase(Ease.OutBack));
-            intro.Insert(0.45f, panel.DOPunchScale(new Vector3(0.05f, -0.04f, 0f), 0.3f, 5, 0.6f));
-        }
 
         if (shines != null)
         {
@@ -238,93 +243,12 @@ public class WinBox : BaseBox
         return intro;
     }
 
-    private void AppendRow(Row row, int target)
-    {
-        if (row == null || row.value == null) return;
-
-        TMP_Text text = row.value;
-        if (row.root != null) sequence.Append(row.root.transform.DOScale(1f, rowPopDuration).SetEase(Ease.OutBack, 2f));
-
-        int shown = 0;
-        sequence.Join(DOTween.To(() => shown, x =>
-        {
-            shown = x;
-            text.text = x.ToString();
-        }, target, countDuration).SetEase(Ease.OutCubic));
-        sequence.AppendCallback(() =>
-        {
-            Hit(text.transform);
-            Sparkle(row.coinIcon);
-        });
-
-        int from = runningTotal;
-        runningTotal += target;
-        int to = runningTotal;
-        int count = itemPrefab != null && row.coinIcon != null && totalCoin != null ? Mathf.Clamp(target, 0, rowCoinCount) : 0;
-
-        if (count <= 0)
-        {
-            sequence.AppendCallback(() => SetTotal(to));
-            return;
-        }
-
-        float flight = (count - 1) * itemDelayStep + itemPrefab.Duration;
-        float wait = Mathf.Min(flight, rowNextDelay);
-        sequence.AppendCallback(() => SpawnCoins(row.coinIcon, count, from, to));
-        sequence.AppendInterval(wait);
-        pendingFlight = flight - wait;
-    }
-
-    private void SpawnCoins(Transform start, int count, int from, int to)
-    {
-        Transform parent = itemParent != null ? itemParent : transform;
-        int arrived = 0;
-
-        for (int i = 0; i < count; i++)
-        {
-            WinDrinkItem item = Instantiate(itemPrefab, parent);
-            items.Add(item);
-            item.SetSprite(spriteCoin);
-            item.SetSpawn(start, rowSpawnRadius);
-            item.FlyTo(totalCoin, i * itemDelayStep, done =>
-            {
-                arrived++;
-                Hit(totalCoin);
-                items.Remove(done);
-                if (done != null) Destroy(done.gameObject);
-                SetTotal(from + (to - from) * arrived / count);
-            });
-        }
-    }
-
-    private void SetTotal(int value)
-    {
-        if (textTotal == null) return;
-
-        textTotal.text = value.ToString();
-        if (!DOTween.IsTweening(textTotal.transform)) Hit(textTotal.transform);
-
-        if (Time.unscaledTime - lastTick < 0.05f) return;
-        lastTick = Time.unscaledTime;
-        PlaySound(soundTick);
-    }
-
-    private void ShowHolder()
-    {
-        if (holder != null) holder.SetActive(true);
-        PlaySound(soundReveal);
-        if (celebration != null) celebration.Reveal();
-    }
-
     private void AppendTotal()
     {
-        if (pendingFlight > 0f) sequence.AppendInterval(pendingFlight);
-        pendingFlight = 0f;
-
-        if (textTotal != null && coin > runningTotal)
+        if (textTotal != null && coin > 0)
         {
-            int last = runningTotal;
-            float shown = runningTotal;
+            int last = 0;
+            float shown = 0f;
             sequence.Append(DOTween.To(() => shown, x =>
             {
                 shown = x;
@@ -333,58 +257,49 @@ public class WinBox : BaseBox
                 last = value;
                 SetTotal(value);
             }, coin, totalRiseDuration).SetEase(Ease.OutCubic));
-            runningTotal = coin;
         }
 
+        runningTotal = coin;
         sequence.AppendCallback(() =>
         {
             SetTotal(runningTotal);
             PlaySound(soundTotal);
-
-            if (totalRoot != null)
-            {
-                totalRoot.DOKill(true);
-                totalRoot.DOPunchScale(Vector3.one * 0.18f, 0.45f, 6, 0.5f).SetUpdate(true);
-                if (confetti != null) confetti.BurstAt(totalRoot.position, totalConfetti);
-            }
-
+            PunchTotal();
             Sparkle(totalCoin);
         });
         sequence.AppendInterval(0.1f);
     }
 
-    private void AppendStamp()
+    private void SetTotal(int value)
     {
-        if (stamp == null || stampGroup == null) return;
+        if (textTotal == null) return;
 
-        sequence.AppendInterval(0.15f);
-        sequence.AppendCallback(() =>
-        {
-            stamp.localScale = Vector3.one * 2.3f;
-            stamp.localRotation = Quaternion.Euler(0f, 0f, stampAngle - 14f);
-        });
-        sequence.Append(stamp.DOScale(1f, 0.16f).SetEase(Ease.InQuad));
-        sequence.Join(stamp.DOLocalRotate(new Vector3(0f, 0f, stampAngle), 0.16f).SetEase(Ease.InQuad));
-        sequence.Join(stampGroup.DOFade(1f, 0.08f));
-        sequence.AppendCallback(() =>
-        {
-            PlaySound(soundStamp);
+        textTotal.text = value.ToString();
+        if (!DOTween.IsTweening(textTotal.transform)) Hit(textTotal.transform);
+        TickSound();
+    }
 
-            if (panel != null)
-            {
-                panel.DOKill(true);
-                panel.DOPunchAnchorPos(new Vector2(0f, -14f), 0.28f, 10, 0.6f).SetUpdate(true);
-            }
+    private void PunchTotal()
+    {
+        if (totalRoot == null) return;
 
-            Sparkle(stamp);
-            if (confetti != null) confetti.BurstAt(stamp.position, 12, 90f, 80f, 0.45f);
-        });
-        sequence.Append(stamp.DOPunchScale(new Vector3(0.12f, -0.1f, 0f), 0.3f, 6, 0.6f));
+        totalRoot.DOKill(true);
+        totalRoot.DOPunchScale(Vector3.one * 0.18f, 0.45f, 6, 0.5f).SetUpdate(true);
+        if (confetti != null) confetti.BurstAt(totalRoot.position, totalConfetti);
     }
 
     private void ShowButtons()
     {
         if (btnNext != null) btnNext.interactable = true;
+        if (btnMulti != null) btnMulti.interactable = coin > 0;
+
+        if (multiplier != null)
+        {
+            multiplier.transform.DOKill();
+            multiplier.transform.DOScale(1f, 0.3f).SetEase(Ease.OutBack, 2f).SetUpdate(true);
+            multiplier.Begin();
+        }
+
         if (buttonsRoot == null) return;
 
         buttonsRoot.DOKill();
@@ -393,6 +308,217 @@ public class WinBox : BaseBox
         {
             loops.Add(buttonsRoot.DOScale(buttonBreath, 0.7f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetUpdate(true));
         });
+    }
+
+    private void ShowMulti(int value)
+    {
+        if (txtMulti != null) txtMulti.text = "x" + value;
+    }
+
+    private void OnUnlockBurst(Transform at)
+    {
+        Sparkle(at);
+        if (confetti != null && at != null) confetti.BurstAt(at.position, 16);
+    }
+
+    // ========== NHẬN THƯỞNG ==========
+
+    /// <summary>Bấm nút x-hệ số: dừng mũi tên, nhận luôn coin × hệ số (không cần xem quảng cáo).</summary>
+    private void OnMulti()
+    {
+        if (granted || multiplier == null) return;
+
+        int value = multiplier.Stop();
+        ShowMulti(value);
+        ClaimMulti(value);
+    }
+
+    private void ClaimMulti(int value)
+    {
+        int target = coin * Mathf.Max(1, value);
+        Grant(target);
+        Kill();
+
+        Sequence seq = DOTween.Sequence().SetTarget(this).SetUpdate(true).SetLink(gameObject);
+
+        // x2 → rương bậc 2, x3 → bậc 3, x4/x5 → bậc 4 (bậc cao nhất có): nâng cấp tại chỗ từng bậc,
+        // số dưới rương nhảy theo từng bậc (coin × 2, × 3, … bậc cuối = đúng hệ số).
+        int toTier = chest != null ? Mathf.Clamp(value - 1, 0, chest.TierCount - 1) : 0;
+        if (chest != null && toTier > chest.CurrentTier)
+        {
+            seq.Append(chest.CreateUpgrade(toTier, step =>
+            {
+                CountTotal(step == toTier ? target : coin * (step + 1), 0.3f);
+                PunchTotal();
+            }));
+            seq.AppendInterval(0.35f);
+        }
+        else
+        {
+            seq.AppendCallback(() => CountTotal(target, multiCountDuration));
+            seq.AppendInterval(multiCountDuration);
+        }
+
+        seq.AppendCallback(() =>
+        {
+            runningTotal = target;
+            SetTotal(target);
+            PlaySound(soundTotal);
+            Sparkle(totalCoin);
+            PunchTotal();
+        });
+        seq.AppendInterval(multiNextDelay);
+        seq.AppendCallback(() => FlyToBar(target));
+        sequence = seq;
+    }
+
+    /// <summary>Số dưới rương đếm từ giá trị đang hiện tới <paramref name="to"/>.</summary>
+    private void CountTotal(int to, float duration)
+    {
+        float shown = runningTotal;
+        int last = runningTotal;
+        runningTotal = to;
+
+        loops.Add(DOTween.To(() => shown, x =>
+        {
+            shown = x;
+            int v = Mathf.RoundToInt(x);
+            if (v == last) return;
+            last = v;
+            SetTotal(v);
+        }, to, duration).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(gameObject));
+    }
+
+    private void OnNext()
+    {
+        if (granted) return;
+
+        Grant(coin);
+        FlyToBar(coin);
+    }
+
+    /// <summary>Lưu coin ngay (an toàn nếu thoát giữa chừng), thanh coin chỉ cập nhật khi coin bay tới.</summary>
+    private void Grant(int amount)
+    {
+        if (granted) return;
+
+        granted = true;
+        if (btnNext != null) btnNext.interactable = false;
+        if (btnMulti != null) btnMulti.interactable = false;
+        if (amount > 0) UseProfile.Coin += amount;
+    }
+
+    // ========== COIN BAY LÊN TOP BAR ==========
+
+    /// <summary>Thưởng chính: coin bay từ miệng rương lên top bar, số dưới rương giảm dần. Bay xong → Next.</summary>
+    private void FlyToBar(int amount)
+    {
+        Kill();
+        Hit(totalCoin);
+        FlyCoins(totalCoin, amount, barCoinCount,
+            left => { if (textTotal != null) textTotal.text = left.ToString(); },
+            () => NextAfter(barNextDelay));
+    }
+
+    /// <summary>Quà mốc mở khoá (coin đã lưu): coin bung từ ô quà rồi bay lên top bar. Không ảnh hưởng thưởng chính.</summary>
+    private void OnGiftClaimed(Transform from, int amount)
+    {
+        FlyCoins(from, amount, giftCoinCount, null, null);
+    }
+
+    /// <summary>
+    /// Coin (đã cộng vào UseProfile) bay từ <paramref name="from"/> lên icon coin trên cùng;
+    /// mỗi đồng chạm → số trên thanh tăng dần + icon nảy + tiếng coin. <paramref name="onLeft"/> = số còn lại chưa bay tới.
+    /// </summary>
+    private void FlyCoins(Transform from, int amount, int maxCount, Action<int> onLeft, Action onDone)
+    {
+        CoinView bar = FindCoinBar();
+        Transform target = bar != null ? bar.Icon : null;
+        int count = itemPrefab != null && target != null && from != null && amount > 0 ? Mathf.Clamp(amount, 1, maxCount) : 0;
+
+        if (count == 0)
+        {
+            PostCoinChanged();
+            onDone?.Invoke();
+            return;
+        }
+
+        Transform parent = itemParent != null ? itemParent : transform;
+        int before = bar.Displayed;
+        int arrived = 0;
+
+        for (int i = 0; i < count; i++)
+        {
+            WinCoinItem item = Instantiate(itemPrefab, parent);
+            items.Add(item);
+            item.SetSprite(spriteCoin);
+            item.SetSpawn(from, barSpawnRadius);
+            item.FlyTo(target, i * barDelayStep, done =>
+            {
+                arrived++;
+                items.Remove(done);
+                if (done != null) Destroy(done.gameObject);
+
+                bar.SetDisplayed(before + amount * arrived / count);
+                bar.Punch();
+                onLeft?.Invoke(amount - amount * arrived / count);
+                TickSound();
+
+                if (arrived < count) return;
+
+                PostCoinChanged();
+                Sparkle(target);
+                onDone?.Invoke();
+            });
+        }
+    }
+
+    private static CoinView FindCoinBar()
+    {
+        CoinView fallback = null;
+
+        foreach (CoinView view in FindObjectsByType<CoinView>(FindObjectsSortMode.None))
+        {
+            if (!view.isActiveAndEnabled) continue;
+            if (view.GetComponentInParent<PopupTopBar>() != null) return view; // thanh coin nổi trên popup
+            if (fallback == null) fallback = view;
+        }
+
+        return fallback;
+    }
+
+    private static void PostCoinChanged()
+    {
+        if (EventDispatcher.EventDispatcher.HasInstance()) EventDispatcher.EventDispatcher.Instance.PostEvent(EventID.CHANGE_COIN);
+    }
+
+    private void NextAfter(float delay)
+    {
+        sequence?.Kill();
+        sequence = DOTween.Sequence().SetTarget(this).SetUpdate(true).SetLink(gameObject)
+            .AppendInterval(delay)
+            .AppendCallback(Next);
+    }
+
+    private void Next()
+    {
+        if (btnNext != null) btnNext.interactable = false;
+        if (btnMulti != null) btnMulti.interactable = false;
+
+        Action next = onNext;
+        onNext = null;
+
+        if (next != null) next();
+        else Close();
+    }
+
+    // ========== HELPERS ==========
+
+    private void TickSound()
+    {
+        if (Time.unscaledTime - lastTick < 0.05f) return;
+        lastTick = Time.unscaledTime;
+        PlaySound(soundTick);
     }
 
     private void Hit(Transform target)
@@ -429,7 +555,7 @@ public class WinBox : BaseBox
         foreach (Tween l in loops) l?.Kill();
         loops.Clear();
 
-        foreach (WinDrinkItem item in items)
+        foreach (WinCoinItem item in items)
         {
             if (item == null) continue;
             item.Stop();

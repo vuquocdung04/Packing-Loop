@@ -12,6 +12,7 @@ using System.Collections.Generic;
 ///   giao chìa xong thành xe xanh thường, đỗ vào cột hợp màu. "Key:Màu" (không ghi màu xe) = xe đen mặc định, giao xong biến mất.
 ///   Hậu tố "#id" = link (vd "Red#1" ở cột này + "Blue#1" ở cột khác): 2 xe cùng id nối nhau, chỉ ra khi cả 2 là xe đầu cột.
 /// - lot: các cột khu dưới (giữa 2 bãi cỏ), trái → phải; cars từ xe đầu (trên cùng) xuống.
+/// - coin: coin thưởng khi thắng level (0 = mặc định "Coin thắng" trên MapGameController).
 /// - roadCapacity: số xe tối đa được chạy trên road cùng lúc (biển "n/max"). Đầy → không tap lot được. 0 = không giới hạn.
 /// </summary>
 [Serializable]
@@ -19,6 +20,8 @@ public class LevelData
 {
     public string road;
     public int roadCapacity;
+    /// <summary>Coin thưởng khi thắng (0 = dùng mặc định của MapGameController).</summary>
+    public int coin;
     public List<ColumnData> columns = new();
     public List<LotColumnData> lot = new();
 
