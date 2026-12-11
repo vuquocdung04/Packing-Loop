@@ -22,7 +22,7 @@ MonoBehaviour:
   islandPadding: 157.93164
   convexRadius: 960
   junctionRadius: 122.662674
-  exitWidth: 600
+  exitWidth: 800
   curbExtend: -198.40576
   curbExtendMidTop: -198.40576
   curbExtendRing: -290.4392

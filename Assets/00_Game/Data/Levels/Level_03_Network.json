@@ -1,0 +1,22 @@
+{
+    "road": "RoadMap_Network",
+    "roadCapacity": 7,
+    "columns": [
+        { "x": 1, "y": 3, "cars": ["Blue", "Red", "Red"] },
+        { "x": 1, "y": 7, "cars": ["Red", "Blue", "Blue"] },
+        { "x": 2, "y": 3, "cars": ["Yellow", "Orange", "Orange"] },
+        { "x": 2, "y": 7, "cars": ["Orange", "Yellow", "Yellow"] },
+        { "x": 3, "y": 3, "cars": ["Red+Key:Lilac", "LightGreen", "LightGreen"] },
+        { "x": 3, "y": 7, "cars": ["LightGreen", "Turquoise", "Turquoise"] },
+        { "x": 4, "y": 3, "cars": ["Pink", "Lilac", "Lilac"] },
+        { "x": 4, "y": 7, "cars": [] },
+        { "x": 5, "y": 3, "cars": ["Lilac", "Pink", "Pink"] },
+        { "x": 5, "y": 7, "cars": [] }
+    ],
+    "lot": [
+        { "cars": ["Turquoise", "Red", "Yellow"] },
+        { "cars": ["Yellow#1", "Red"] },
+        { "cars": ["Lock:Lilac", "Lilac", "Lilac"] },
+        { "cars": ["Yellow#1", "Lilac"] }
+    ]
+}

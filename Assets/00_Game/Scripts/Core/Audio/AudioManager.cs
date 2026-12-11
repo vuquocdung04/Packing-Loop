@@ -130,10 +130,35 @@ public class AudioManager : MonoBehaviour
         var clip = config.GetRandomClip();
         if (clip == null) return;
 
+        if (_musicFade != null) { StopCoroutine(_musicFade); _musicFade = null; }
+        ApplyMusicVolume();
         asBg.clip = clip;
         asBg.loop = true;
         asBg.pitch = 1f;
         asBg.Play();
+    }
+
+    private Coroutine _musicFade;
+
+    /// <summary>Tắt nhạc nền (nhỏ dần trong fadeTime giây, thời gian thực). PlayMusic sau đó bật lại bình thường.</summary>
+    public void StopMusic(float fadeTime = 0.4f)
+    {
+        if (asBg == null || !asBg.isPlaying) return;
+        if (_musicFade != null) StopCoroutine(_musicFade);
+        _musicFade = StartCoroutine(FadeOutMusic(fadeTime));
+    }
+
+    private System.Collections.IEnumerator FadeOutMusic(float time)
+    {
+        float from = asBg.volume;
+        for (float t = 0f; t < time; t += Time.unscaledDeltaTime)
+        {
+            asBg.volume = Mathf.Lerp(from, 0f, t / time);
+            yield return null;
+        }
+        asBg.Stop();
+        ApplyMusicVolume();   // trả volume theo setting cho lần PlayMusic sau
+        _musicFade = null;
     }
     public void ToggleSound() => SetSound(!UseProfile.OnSound);
     public void ToggleMusic() => SetMusic(!UseProfile.OnMusic);

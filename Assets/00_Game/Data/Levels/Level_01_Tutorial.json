@@ -1,0 +1,22 @@
+{
+    "road": "RoadMap_Loop",
+    "roadCapacity": 7,
+    "tutorial": [
+        { "lot": 0, "force": true, "text": "Pick a car and start clearing parking lanes!" },
+        { "lot": 2, "text": "Cars park behind the same color!" },
+        { "lot": 3, "text": "Fill a lane with one color to clear it!" }
+    ],
+    "columns": [
+        { "x": 1, "y": 5, "cars": ["Red", "Red", "Red", "Red"] },
+        { "x": 2, "y": 5, "cars": ["DarkGreen", "DarkGreen", "DarkGreen", "DarkGreen"] },
+        { "x": 3, "y": 5, "cars": ["Blue", "Blue", "Blue", "Blue"] },
+        { "x": 4, "y": 5, "cars": ["Orange", "Orange", "Orange", "Orange"] },
+        { "x": 5, "y": 5, "cars": ["Yellow", "Yellow", "Yellow"] }
+    ],
+    "lot": [
+        { "cars": ["Red", "DarkGreen"] },
+        { "cars": ["Blue", "Orange"] },
+        { "cars": ["Yellow"] },
+        { "cars": ["Yellow"] }
+    ]
+}

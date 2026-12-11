@@ -86,7 +86,7 @@ public partial class MapGameController
 
     private bool TryUseBooster(BoosterType type, Action consume)
     {
-        if (_boosterBusy || _boosterAnim || _picking || _road == null) return false;
+        if (_boosterBusy || _boosterAnim || _picking || _tutForced || _road == null) return false;
         switch (type)
         {
             case BoosterType.ExtraSlot:

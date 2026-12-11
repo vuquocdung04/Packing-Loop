@@ -31,6 +31,8 @@ public class GameConfigSO : ScriptableObject
     [Header("Testing")]
     [SerializeField] private bool testing;
     [SerializeField] private int levelTest = 1;
+    [Tooltip("Editor: không hiện hướng dẫn (tay / lỗ tối / badge) ở level tutorial.")]
+    [SerializeField] private bool skipTutorial;
 
     public int TargetFrameRate => Mathf.Max(30, targetFrameRate);
 
@@ -47,6 +49,19 @@ public class GameConfigSO : ScriptableObject
     }
 
     public int LevelTest => Mathf.Max(1, levelTest);
+
+    /// <summary>Bỏ qua hướng dẫn ở level tutorial (chỉ có tác dụng trong Editor).</summary>
+    public bool SkipTutorial
+    {
+        get
+        {
+#if UNITY_EDITOR
+            return skipTutorial;
+#else
+            return false;
+#endif
+        }
+    }
 
     public int CurrentLevel => Testing ? LevelTest : UseProfile.Level;
 }

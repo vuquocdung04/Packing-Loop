@@ -243,13 +243,19 @@ public partial class MapGameController : MonoBehaviour
     private void Start()
     {
         // Vừa "Khởi động lại" (load lại scene) → vào đúng level đang chơi, không về startLevel.
-        int level = s_restartLevel >= 0 ? s_restartLevel : startLevel;
+        // GameConfig bật Testing (Editor, window Packing Loop) → vào level test (1-based).
+        GameConfigSO cfg = GameConfigSO.Instance;
+        int level = s_restartLevel >= 0 ? s_restartLevel : cfg.Testing ? cfg.LevelTest - 1 : startLevel;
         s_restartLevel = -1;
         LoadLevel(level);
         if (AudioManager.Instance != null) AudioManager.Instance.PlayMusic(AudioKeys.GAMEPLAY_MUSIC);
     }
 
     private static int s_restartLevel = -1;
+
+    // Fast Play Mode (tắt domain reload) giữ static giữa 2 lần Play → reset để lần Play mới vào đúng level test.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => s_restartLevel = -1;
 
     /// <summary>Chơi lại level hiện tại: nhớ level rồi load lại scene qua màn chuyển (SceneTransitionManager).</summary>
     public static void RestartCurrentLevel()
@@ -277,6 +283,7 @@ public partial class MapGameController : MonoBehaviour
         SetSpeedUp(false);
         ShowGameUi(true, true);   // level mới: hiện lại UI gameplay (đã ẩn lúc chạy x2)
         ResetBoosters();
+        ResetTutorial();
         if (_carRoot != null) Destroy(_carRoot.gameObject);
         RoadCar.Moving.Clear();
         _links.Clear();
@@ -330,6 +337,7 @@ public partial class MapGameController : MonoBehaviour
         BuildEntriesAndExits();
         CheckKeys();
         UpdateRoadSign();
+        StartTutorial(data);
     }
 
     // ================= SỨC CHỨA ROAD =================
@@ -1384,6 +1392,8 @@ public partial class MapGameController : MonoBehaviour
     private IEnumerator WinRoutine()
     {
         SetSpeedUp(false);
+        EndTutorial();
+        if (AudioManager.Instance != null) AudioManager.Instance.StopMusic();   // thắng: tắt nhạc nền (level sau Start() bật lại)
         yield return new WaitForSecondsRealtime(winDelay);
 
         int played = _level + 1;
@@ -1412,6 +1422,8 @@ public partial class MapGameController : MonoBehaviour
 
         // Đang chọn xe bằng booster Pick: tap trúng xe chọn được → dùng; trượt (kể cả bấm UI) → huỷ.
         if (_picking) { HandlePickTap(ray); return; }
+        // Level tutorial: chỉ tap được xe đang được chỉ (kể cả khi lớp tối đang chặn UI).
+        if (TutorialHandleTap(ray)) return;
         if (_boosterBusy || IsPointerOverUI(screen)) return;
 
         if (!new Plane(Vector3.up, new Vector3(0f, _road.transform.position.y, 0f)).Raycast(ray, out float enter)) return;
@@ -1632,6 +1644,7 @@ public partial class MapGameController : MonoBehaviour
     {
         if (col.Cars.Count == 0 || Ring == null) return;
         if (!_road.GetExitOpeningWorld(out Vector3 openC, out float openHalf)) return;
+        _lotLaunches++;   // tutorial: bước gợi ý xong khi có xe lot chạy
         Sfx(AudioKeys.SFX_CAR_PICK);
         Transform pivot = col.Cars[0];
         StopWobble(pivot);

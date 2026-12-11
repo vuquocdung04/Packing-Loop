@@ -14,6 +14,7 @@ using System.Collections.Generic;
 /// - lot: các cột khu dưới (giữa 2 bãi cỏ), trái → phải; cars từ xe đầu (trên cùng) xuống.
 /// - coin: coin thưởng khi thắng level (0 = mặc định "Coin thắng" trên MapGameController).
 /// - roadCapacity: số xe tối đa được chạy trên road cùng lúc (biển "n/max"). Đầy → không tap lot được. 0 = không giới hạn.
+/// - tutorial: các bước hướng dẫn {lot, text} (xem TutorialStep). Có bước → level tutorial (MapGameController.Tutorial).
 /// </summary>
 [Serializable]
 public class LevelData
@@ -24,6 +25,20 @@ public class LevelData
     public int coin;
     public List<ColumnData> columns = new();
     public List<LotColumnData> lot = new();
+    /// <summary>
+    /// Các bước hướng dẫn (level tutorial). Mỗi bước: tay trỏ xe đầu cột lot <c>lot</c> (0 = trái), badge <c>text</c>;
+    /// <c>force</c> = phủ tối + chỉ tap được xe đó. Xe chạy xong (road yên) → bước kế. Hết bước → chơi tự do. Rỗng = level thường.
+    /// </summary>
+    public List<TutorialStep> tutorial = new();
+
+    [Serializable]
+    public class TutorialStep
+    {
+        public int lot;
+        public string text;
+        /// <summary>Bắt buộc: phủ tối chừa xe, chỉ tap được xe đó. false = chỉ gợi ý (tay + badge), tap thoải mái.</summary>
+        public bool force;
+    }
 
     [Serializable]
     public class ColumnData
